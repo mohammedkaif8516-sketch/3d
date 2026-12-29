@@ -4,24 +4,33 @@ export const DIFFICULTIES = {
     label: 'Easy',
     enemyHpMult: 0.75,
     enemyDamageMult: 0.65,
+    playerDamageMult: 1.12,
+    dodgeCooldownMult: 0.85,
     telegraphBonus: 0.28,
-    manaRegenMult: 1.3
+    manaRegenMult: 1.3,
+    herbRespawnSec: 20
   },
   normal: {
     id: 'normal',
     label: 'Normal',
     enemyHpMult: 1.0,
     enemyDamageMult: 1.0,
+    playerDamageMult: 1.0,
+    dodgeCooldownMult: 1.0,
     telegraphBonus: 0.0,
-    manaRegenMult: 1.0
+    manaRegenMult: 1.0,
+    herbRespawnSec: 26
   },
   hard: {
     id: 'hard',
     label: 'Hard',
     enemyHpMult: 1.35,
     enemyDamageMult: 1.35,
+    playerDamageMult: 0.95,
+    dodgeCooldownMult: 1.08,
     telegraphBonus: -0.14,
-    manaRegenMult: 0.9
+    manaRegenMult: 0.9,
+    herbRespawnSec: 32
   }
 };
 

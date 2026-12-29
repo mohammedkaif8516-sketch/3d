@@ -17,7 +17,9 @@ export class Player {
     this.moveSpeed = 8.4;
     this.dodgeSpeed = 18.5;
     this.dodgeDuration = 0.34;
+    this.baseDodgeCooldownDuration = 1.1;
     this.dodgeCooldownDuration = 1.1;
+    this.playerDamageMult = 1.0;
     this.dodgeTimer = 0;
     this.dodgeCooldown = 0;
     this.invulnTimer = 0;
@@ -91,7 +93,7 @@ export class Player {
   reset(spawnPos, difficultyConfig) {
     this.hp = this.maxHp;
     this.mana = this.maxMana;
-    this.manaRegenRate = 11.5 * (difficultyConfig ? difficultyConfig.manaRegenMult : 1.0);
+    this.applyDifficulty(difficultyConfig);
     this.dodgeTimer = 0;
     this.dodgeCooldown = 0;
     this.invulnTimer = 0;
@@ -117,6 +119,17 @@ export class Player {
 
   applyDifficulty(difficultyConfig) {
     this.manaRegenRate = 11.5 * (difficultyConfig ? difficultyConfig.manaRegenMult : 1.0);
+    this.dodgeCooldownDuration =
+      this.baseDodgeCooldownDuration *
+      (difficultyConfig && difficultyConfig.dodgeCooldownMult ? difficultyConfig.dodgeCooldownMult : 1.0);
+    this.playerDamageMult =
+      difficultyConfig && difficultyConfig.playerDamageMult ? difficultyConfig.playerDamageMult : 1.0;
+  }
+
+  setDynamicLightEnabled(enabled) {
+    if (this.wandLight) {
+      this.wandLight.visible = Boolean(enabled);
+    }
   }
 
   getPrimarySpell() {
@@ -197,7 +210,11 @@ export class Player {
     const critMult = isCrit ? critDamageMult : 1.0;
     const runeDmg = (rm ? rm.damageMult : 1.0) * (!isSpecial && rm ? rm.primaryDamageMult : 1.0);
     const baseDamageMult =
-      (this.wandData.baseDamageMult || 1.0) * (upg.damageMult || 1.0) * runeDmg * this.damageBuffMult;
+      (this.wandData.baseDamageMult || 1.0) *
+      (upg.damageMult || 1.0) *
+      runeDmg *
+      this.damageBuffMult *
+      this.playerDamageMult;
 
     return {
       spell,
@@ -271,6 +288,7 @@ export class Player {
       this.shieldTimer = Math.max(0, this.shieldTimer - dt);
       if (this.shieldTimer <= 0) {
         this.shieldHp = 0;
+        this.reflectTimer = 0;
       }
     }
     if (this.reflectTimer > 0) {

@@ -85,9 +85,12 @@ function bootstrap() {
   ui.showMainMenu(saveState);
   engine.startLoop();
 
-  // Save cleanly if the tab is backgrounded or closed
+  // Save cleanly and auto-pause active combat if the tab is backgrounded or closed
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      if (engine.mode === 'playing') {
+        engine.pause();
+      }
       saveManager.save(engine.saveState);
     }
   });

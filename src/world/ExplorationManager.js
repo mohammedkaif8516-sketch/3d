@@ -253,6 +253,22 @@ export class ExplorationManager {
 
   applyDifficulty(difficulty) {
     this.difficulty = difficulty;
+    if (!this.active || !this.levelData || !difficulty) return;
+    const hpMult = difficulty.enemyHpMult || 1.0;
+    const anchorBase = this.levelData.anchorHp || 130;
+    for (const a of this.anchors) {
+      if (!a.alive) continue;
+      const ratio = a.maxHp > 0 ? a.hp / a.maxHp : 1;
+      a.maxHp = Math.round(anchorBase * hpMult);
+      a.hp = Math.max(1, Math.round(a.maxHp * ratio));
+    }
+    const sentBase = this.levelData.sentinelHp || 110;
+    for (const s of this.sentinels) {
+      if (!s.alive) continue;
+      const ratio = s.maxHp > 0 ? s.hp / s.maxHp : 1;
+      s.maxHp = Math.round(sentBase * hpMult);
+      s.hp = Math.max(1, Math.round(s.maxHp * ratio));
+    }
   }
 
   getAliveTargets() {
@@ -347,15 +363,19 @@ export class ExplorationManager {
   damageInRadius(centerPos, radius, amount, statusEffects = [], particles = null, callbacks = {}) {
     let totalDealt = 0;
     let hits = 0;
+    const hitEvents = [];
     for (const t of this.getAliveTargets()) {
       const dist = Math.hypot(t.position.x - centerPos.x, t.position.z - centerPos.z);
       if (dist <= radius + t.radius) {
         const res = this.damageTarget(t, amount, statusEffects, particles, callbacks);
         totalDealt += res.dealt;
         hits++;
+        if (res.dealt > 0) {
+          hitEvents.push({ x: t.position.x, z: t.position.z, dealt: res.dealt });
+        }
       }
     }
-    return { totalDealt, hits };
+    return { totalDealt, hits, hitEvents };
   }
 
   _checkPortalUnlock(callbacks) {
@@ -486,12 +506,15 @@ export class ExplorationManager {
       s.halo.rotation.x += dt * 1.9;
       s.halo.rotation.y += dt * 1.3;
 
-      // Ranged sentinel orb attack
+      // Ranged sentinel orb attack with pulsing telegraph scale
       if (s.telegraphTimer > 0) {
         s.telegraphTimer -= dt;
-        s.coreMat.emissiveIntensity = 3.2;
+        s.coreMat.emissiveIntensity = 3.4;
+        const pulse = 1.22 + Math.sin(this.animTime * 28) * 0.22;
+        s.core.scale.setScalar(pulse);
         if (s.telegraphTimer <= 0) {
           s.coreMat.emissiveIntensity = 1.85;
+          s.core.scale.setScalar(1.0);
           this._spawnEnemyOrb(
             new THREE.Vector3(s.position.x, 1.65, s.position.z),
             s.telegraphDir,
@@ -501,6 +524,7 @@ export class ExplorationManager {
           s.attackCooldown = Math.max(1.8, 3.0 + Math.random() * 1.2);
         }
       } else {
+        s.core.scale.setScalar(1.0);
         s.attackCooldown -= dt * spdScale;
         if (s.attackCooldown <= 0 && dist < 24 && player.alive) {
           s.telegraphTimer = Math.max(0.45, 0.72 + teleBonus);

@@ -1735,3 +1735,410 @@ input[type="checkbox"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* Phase 4 Part 1: Boss Weakness / Resistance Badges */
+.boss-affinities {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.affinity-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.affinity-chip.weak {
+  background: rgba(84, 196, 137, 0.2);
+  border: 1px solid rgba(84, 196, 137, 0.55);
+  color: #b8ffe0;
+}
+
+.affinity-chip.resist {
+  background: rgba(217, 70, 70, 0.18);
+  border: 1px solid rgba(255, 130, 130, 0.45);
+  color: #ffb8b8;
+}
+
+.affinity-feedback {
+  margin-left: auto;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.affinity-feedback.weak {
+  color: #7bf5b3;
+}
+
+.affinity-feedback.resist {
+  color: #ff9c9c;
+}
+
+/* Phase 5 Part 1: Floating Combat Numbers */
+.combat-text-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 16;
+}
+
+.float-num {
+  position: fixed;
+  transform: translate(-50%, -50%);
+  font-size: 0.96rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fff6dc;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.float-num.weak {
+  color: #7bf5b3;
+  font-size: 1.06rem;
+}
+
+.float-num.crit {
+  color: #ffd866;
+  font-size: 1.18rem;
+  text-shadow: 0 0 10px rgba(255, 190, 60, 0.65), 0 2px 6px rgba(0, 0, 0, 0.95);
+}
+
+.float-num.resist {
+  color: #c8b8d6;
+  font-size: 0.84rem;
+}
+
+.float-num.heal {
+  color: #62e388;
+  font-size: 1rem;
+}
+
+.float-num.anim {
+  animation: floatDamage 0.78s ease-out forwards;
+}
+
+@keyframes floatDamage {
+  0% { opacity: 0; transform: translate(-50%, -25%) scale(0.85); }
+  18% { opacity: 1; transform: translate(-50%, -65%) scale(1.06); }
+  100% { opacity: 0; transform: translate(-50%, -185%) scale(0.95); }
+}
+
+/* Phase 5 Part 2: Boss Trail Bar, Damage Vignette, Cooldown Bars & Menu Polish */
+.emblem {
+  animation: emblemPulse 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes emblemPulse {
+  from { opacity: 0.82; text-shadow: 0 0 12px rgba(240, 190, 99, 0.35); }
+  to { opacity: 1; text-shadow: 0 0 24px rgba(240, 190, 99, 0.7), 0 0 38px rgba(158, 107, 255, 0.35); }
+}
+
+.boss-track .boss-trail-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, rgba(255, 206, 110, 0.65), rgba(255, 244, 196, 0.88));
+  z-index: 1;
+  transition: none;
+}
+
+.boss-track .boss-fill {
+  position: relative;
+  z-index: 2;
+}
+
+.bar-label {
+  z-index: 3;
+}
+
+.spell-slot {
+  position: relative;
+  overflow: hidden;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.spell-slot > span {
+  position: relative;
+  z-index: 1;
+}
+
+.slot-cd-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: rgba(84, 196, 137, 0.12);
+  z-index: 0;
+  transition: width 0.08s linear;
+}
+
+.spell-slot.special .slot-cd-bar {
+  background: rgba(158, 107, 255, 0.16);
+}
+
+.slot-cd-bar.cooling {
+  background: rgba(255, 184, 92, 0.18);
+}
+
+.damage-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(190, 20, 45, 0) 54%, rgba(190, 20, 45, 0.48) 100%);
+  transition: opacity 0.22s ease;
+}
+
+.damage-vignette.hit {
+  opacity: 0.92;
+}
+
+.damage-vignette.low-hp {
+  opacity: 0.62;
+  animation: lowHpPulse 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes lowHpPulse {
+  from { opacity: 0.32; }
+  to { opacity: 0.72; }
+}
+
+.hud-icon-btn:hover {
+  border-color: var(--gold);
+  background: rgba(158, 107, 255, 0.2);
+}
+
+/* Phase 6 Part 1: Mandatory Mobile Rotate Overlay, Touch States & Compact Landscape HUD */
+.rotate-overlay {
+  z-index: 60;
+  background: radial-gradient(circle at 50% 40%, rgba(36, 22, 62, 0.96), rgba(10, 7, 17, 0.99));
+}
+
+.rotate-panel {
+  width: min(360px, 90vw);
+  padding: 28px 24px;
+  border-radius: 16px;
+  background: var(--panel-bg);
+  border: 1px solid rgba(240, 190, 99, 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.rotate-panel h2 {
+  font-size: 1.3rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.rotate-panel p {
+  font-size: 0.9rem;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+
+.rotate-icon-wrap {
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+  background: rgba(240, 190, 99, 0.08);
+  border: 1px solid rgba(240, 190, 99, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rotate-circle-svg {
+  animation: rotateCircleSpin 2.6s ease-in-out infinite;
+}
+
+@keyframes rotateCircleSpin {
+  0% { transform: rotate(-28deg); }
+  55% { transform: rotate(152deg); }
+  100% { transform: rotate(332deg); }
+}
+
+.touch-btn.cooling {
+  opacity: 0.62;
+  filter: saturate(0.6);
+}
+
+.touch-btn:disabled {
+  opacity: 0.34;
+}
+
+.touch-actions {
+  grid-template-columns: repeat(3, auto);
+  gap: 8px;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .controls-hint {
+    display: none;
+  }
+
+  #hud-top-center {
+    top: max(6px, env(safe-area-inset-top));
+    width: min(330px, 46vw);
+  }
+
+  .level-banner {
+    font-size: 0.64rem;
+  }
+
+  .boss-bar-wrap {
+    padding: 5px 8px;
+  }
+
+  .boss-header {
+    margin-bottom: 3px;
+  }
+
+  #boss-name {
+    font-size: 0.82rem;
+  }
+
+  .boss-title {
+    display: none;
+  }
+
+  .boss-affinities {
+    margin-top: 3px;
+  }
+
+  .affinity-chip {
+    font-size: 0.6rem;
+    padding: 1px 5px;
+  }
+
+  #hud-top-right {
+    top: max(6px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    gap: 4px;
+  }
+
+  .hud-icon-btn {
+    padding: 4px 7px;
+    font-size: 0.72rem;
+  }
+
+  #hud-bottom-left {
+    width: 196px;
+    left: max(10px, env(safe-area-inset-left));
+    bottom: max(6px, env(safe-area-inset-bottom));
+    gap: 4px;
+  }
+
+  .vital-group {
+    padding: 5px 7px;
+    gap: 3px;
+  }
+
+  .bar-track {
+    height: 13px;
+  }
+
+  .bar-label {
+    font-size: 0.64rem;
+  }
+
+  .potion-slot-btn {
+    min-width: 34px;
+    padding: 2px;
+  }
+
+  .potion-slot-flask svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  #hud-bottom-right {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+
+  .wand-card {
+    width: 176px;
+    padding: 5px 7px;
+  }
+
+  .slot-key {
+    display: none;
+  }
+
+  .joystick-zone {
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(108px, calc(env(safe-area-inset-bottom) + 102px));
+    width: 108px;
+    height: 108px;
+  }
+
+  .joystick-base {
+    width: 96px;
+    height: 96px;
+  }
+
+  .joystick-knob {
+    width: 40px;
+    height: 40px;
+  }
+
+  .touch-actions {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: max(88px, calc(env(safe-area-inset-bottom) + 84px));
+    gap: 6px;
+  }
+
+  .touch-btn.small {
+    width: 46px;
+    height: 46px;
+    font-size: 0.6rem;
+  }
+
+  .touch-btn.medium {
+    width: 56px;
+    height: 56px;
+    font-size: 0.64rem;
+  }
+
+  .touch-btn.large {
+    width: 68px;
+    height: 68px;
+    font-size: 0.72rem;
+  }
+}
+
+/* Phase 6 Part 2: Victory Unlock Badges */
+.end-rewards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.reward-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(240, 190, 99, 0.16);
+  border: 1px solid rgba(240, 190, 99, 0.55);
+  color: #fff3c4;
+  font-size: 0.76rem;
+  font-weight: 700;
+}

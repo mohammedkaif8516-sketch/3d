@@ -51,6 +51,7 @@ export class InputManager {
     this.btnTouchSpecial = document.getElementById('btn-touch-special');
     this.btnTouchDodge = document.getElementById('btn-touch-dodge');
     this.btnTouchLock = document.getElementById('btn-touch-lock');
+    this.btnTouchWand = document.getElementById('btn-touch-wand');
   }
 
   _bindKeyboardMouse() {
@@ -97,8 +98,14 @@ export class InputManager {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.primaryHeld = false;
+      this._joyTouchId = null;
+      this._camTouchId = null;
+      this._mouseDragActive = false;
       this.touchMoveX = 0;
       this.touchMoveZ = 0;
+      if (this.joyKnob) {
+        this.joyKnob.style.transform = 'translate(-50%, -50%)';
+      }
     });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -281,6 +288,15 @@ export class InputManager {
       this.btnTouchLock.addEventListener('touchstart', triggerLock, { passive: false });
       this.btnTouchLock.addEventListener('click', triggerLock);
     }
+
+    if (this.btnTouchWand) {
+      const triggerWand = (e) => {
+        e.preventDefault();
+        if (this.gameplayActive) this.cycleWandDelta += 1;
+      };
+      this.btnTouchWand.addEventListener('touchstart', triggerWand, { passive: false });
+      this.btnTouchWand.addEventListener('click', triggerWand);
+    }
   }
 
   setGameplayActive(active) {
@@ -288,6 +304,9 @@ export class InputManager {
     if (!active) {
       this.keys.clear();
       this.primaryHeld = false;
+      this._joyTouchId = null;
+      this._camTouchId = null;
+      this._mouseDragActive = false;
       this.touchMoveX = 0;
       this.touchMoveZ = 0;
       if (this.joyKnob) {

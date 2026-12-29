@@ -41,6 +41,24 @@ export class Projectile {
 
     this.group.add(core, this.shell);
 
+    // Tapered directional spell ribbon tail
+    const tailLen = spellData.aoeRadius > 0 ? this.radius * 4.4 : this.radius * 3.8;
+    const tailGeo = new THREE.ConeGeometry(this.radius * 0.78, tailLen, 7, 1, true);
+    tailGeo.translate(0, tailLen * 0.5, 0);
+    const tailMat = new THREE.MeshBasicMaterial({
+      color: spellData.trailColor || spellData.color,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending
+    });
+    this.tail = new THREE.Mesh(tailGeo, tailMat);
+    this._upAxis = new THREE.Vector3(0, 1, 0);
+    this._backDir = new THREE.Vector3();
+    this._orientTail();
+    this.group.add(this.tail);
+
     if (spellData.aoeRadius > 0) {
       const haloGeo = new THREE.TorusGeometry(this.radius * 1.15, 0.06, 6, 16);
       const haloMat = new THREE.MeshBasicMaterial({
@@ -55,12 +73,19 @@ export class Projectile {
     this.scene.add(this.group);
   }
 
+  _orientTail() {
+    if (!this.tail) return;
+    this._backDir.copy(this.direction).negate();
+    this.tail.quaternion.setFromUnitVectors(this._upAxis, this._backDir);
+  }
+
   update(dt, particles, targetPos = null) {
     if (!this.alive) return;
 
     if (this.homingStrength > 0 && targetPos) {
       const desired = targetPos.clone().sub(this.position).normalize();
       this.direction.lerp(desired, Math.min(1, this.homingStrength * dt)).normalize();
+      this._orientTail();
     }
 
     const step = this.speed * dt;

@@ -2,21 +2,22 @@ export const GRAPHICS_PRESETS = {
   low: {
     id: 'low',
     label: 'Low',
-    description: 'Best for phones & integrated GPUs · 0.75x scale, no shadows or bloom, reduced foliage & particles.',
-    resolutionScale: 0.75,
+    description: 'Best for phones & integrated GPUs · 0.70x scale, no shadows/bloom/extra point lights, streamlined particles.',
+    resolutionScale: 0.7,
     maxDpr: 1.0,
     shadows: false,
     shadowMapSize: 512,
-    particlesMax: 160,
-    particleScale: 0.45,
+    particlesMax: 120,
+    particleScale: 0.4,
     bloom: false,
     bloomStrength: 0,
     bloomThreshold: 0.9,
     bloomRadius: 0.2,
-    drawDistance: 95,
-    fogNear: 28,
-    fogFar: 82,
-    vegetationDensity: 0.35
+    drawDistance: 90,
+    fogNear: 26,
+    fogFar: 78,
+    vegetationDensity: 0.3,
+    dynamicLights: false
   },
   medium: {
     id: 'medium',
@@ -35,12 +36,13 @@ export const GRAPHICS_PRESETS = {
     drawDistance: 140,
     fogNear: 40,
     fogFar: 120,
-    vegetationDensity: 0.72
+    vegetationDensity: 0.72,
+    dynamicLights: true
   },
   high: {
     id: 'high',
     label: 'High',
-    description: 'Full visual fidelity · Native sharpness, crisp 2048px shadows, dense forest & full spell bloom.',
+    description: 'Full visual fidelity · Native sharpness, crisp 2048px shadows, dense scenery & full spell bloom.',
     resolutionScale: 1.0,
     maxDpr: 2.0,
     shadows: true,
@@ -54,7 +56,8 @@ export const GRAPHICS_PRESETS = {
     drawDistance: 190,
     fogNear: 52,
     fogFar: 165,
-    vegetationDensity: 1.0
+    vegetationDensity: 1.0,
+    dynamicLights: true
   }
 };
 

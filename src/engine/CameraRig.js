@@ -23,6 +23,10 @@ export class CameraRig {
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
+    this._menuOrigin = new THREE.Vector3(0, 1.5, 0);
+    this._menuLook = new THREE.Vector3(0, 3.0, -4);
+    this._aimOut = new THREE.Vector3();
+    this._projVec = new THREE.Vector3();
   }
 
   setScreenShakeEnabled(enabled) {
@@ -86,10 +90,10 @@ export class CameraRig {
     if (isMenuOrbit) {
       this.yaw += dt * 0.18;
       this.pitch = 0.34;
-      this._computeDesired(new THREE.Vector3(0, 1.5, 0), null);
+      this._computeDesired(this._menuOrigin, null);
       this.desiredPos.multiplyScalar(1.45);
       this.currentPos.lerp(this.desiredPos, 1 - Math.exp(-3 * dt));
-      this.currentLookAt.lerp(new THREE.Vector3(0, 3.0, -4), 1 - Math.exp(-3 * dt));
+      this.currentLookAt.lerp(this._menuLook, 1 - Math.exp(-3 * dt));
       this.camera.position.copy(this.currentPos);
       this.camera.lookAt(this.currentLookAt);
       return;
@@ -136,12 +140,12 @@ export class CameraRig {
 
   getAimPoint(playerPos, mouseNdc, lockTargetPos, isTouchActive) {
     if (lockTargetPos) {
-      return new THREE.Vector3(lockTargetPos.x, lockTargetPos.y + 2.2, lockTargetPos.z);
+      return this._aimOut.set(lockTargetPos.x, lockTargetPos.y + 2.2, lockTargetPos.z);
     }
 
     if (isTouchActive) {
       const { forward } = this.getMovementBasis();
-      return new THREE.Vector3(
+      return this._aimOut.set(
         playerPos.x + forward.x * 20,
         playerPos.y + 1.6,
         playerPos.z + forward.z * 20
@@ -151,10 +155,10 @@ export class CameraRig {
     this._raycaster.setFromCamera(mouseNdc, this.camera);
     const hit = this._raycaster.ray.intersectPlane(this._aimPlane, this._hitPoint);
     if (hit) {
-      return this._hitPoint.clone();
+      return this._aimOut.copy(this._hitPoint);
     }
     const { forward } = this.getMovementBasis();
-    return new THREE.Vector3(
+    return this._aimOut.set(
       playerPos.x + forward.x * 20,
       playerPos.y + 1.5,
       playerPos.z + forward.z * 20
@@ -162,7 +166,7 @@ export class CameraRig {
   }
 
   projectToScreen(worldPos) {
-    const v = worldPos.clone().project(this.camera);
+    const v = this._projVec.copy(worldPos).project(this.camera);
     return {
       x: (v.x * 0.5 + 0.5) * window.innerWidth,
       y: (-v.y * 0.5 + 0.5) * window.innerHeight,

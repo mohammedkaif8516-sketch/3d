@@ -29,11 +29,11 @@ export class Renderer {
     this.fpsFrames = 0;
     this.currentFps = 60;
 
-    this._buildComposer();
     this.applyPreset(presetConfig);
   }
 
   _buildComposer() {
+    if (this.composer) return;
     const width = Math.max(1, window.innerWidth);
     const height = Math.max(1, window.innerHeight);
 
@@ -74,6 +74,9 @@ export class Renderer {
     }
 
     this.useComposer = Boolean(presetConfig.bloom);
+    if (this.useComposer && !this.composer) {
+      this._buildComposer();
+    }
     if (this.bloomPass) {
       this.bloomPass.strength = presetConfig.bloomStrength;
       this.bloomPass.radius = presetConfig.bloomRadius;

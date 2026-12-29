@@ -622,6 +622,143 @@ export function createWarningLine(length, width, color = 0xff9f43) {
   return { group, progress, fillMat };
 }
 
+export function createWarningDonut(innerRadius, outerRadius, color = 0x67d8ff) {
+  const group = new THREE.Group();
+
+  const fillGeo = new THREE.RingGeometry(innerRadius, outerRadius, 44);
+  fillGeo.rotateX(-Math.PI * 0.5);
+  const fillMat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const fill = new THREE.Mesh(fillGeo, fillMat);
+
+  const innerBorderGeo = new THREE.RingGeometry(Math.max(0.2, innerRadius - 0.18), innerRadius + 0.08, 44);
+  innerBorderGeo.rotateX(-Math.PI * 0.5);
+  const innerBorderMat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const innerBorder = new THREE.Mesh(innerBorderGeo, innerBorderMat);
+
+  const outerBorderGeo = new THREE.RingGeometry(Math.max(0.2, outerRadius - 0.22), outerRadius, 44);
+  outerBorderGeo.rotateX(-Math.PI * 0.5);
+  const outerBorderMat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const outerBorder = new THREE.Mesh(outerBorderGeo, outerBorderMat);
+
+  // Sweeping pulse ring scaled cleanly from innerRadius to outerRadius
+  const sweepGeo = new THREE.RingGeometry(0.955, 1.0, 44);
+  sweepGeo.rotateX(-Math.PI * 0.5);
+  const sweepMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const sweepRing = new THREE.Mesh(sweepGeo, sweepMat);
+  sweepRing.scale.set(innerRadius, 1, innerRadius);
+
+  group.add(fill, innerBorder, outerBorder, sweepRing);
+  group.position.y = 0.09;
+  return { group, sweepRing, fillMat, innerRadius, outerRadius };
+}
+
+export function createWarningCross(length, width, beamCount = 4, color = 0xff6b2b) {
+  const group = new THREE.Group();
+  const progressMeshes = [];
+  const count = Math.max(2, beamCount);
+
+  for (let i = 0; i < count; i++) {
+    const arm = new THREE.Group();
+    arm.rotation.y = (i / count) * Math.PI * 2;
+
+    const geo = new THREE.PlaneGeometry(width, length);
+    geo.rotateX(-Math.PI * 0.5);
+    geo.translate(0, 0, length * 0.5);
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const fill = new THREE.Mesh(geo, fillMat);
+
+    const progMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const prog = new THREE.Mesh(geo.clone(), progMat);
+    prog.scale.set(1, 1, 0.05);
+
+    arm.add(fill, prog);
+    group.add(arm);
+    progressMeshes.push(prog);
+  }
+
+  group.position.y = 0.09;
+  return { group, progressMeshes };
+}
+
+export function createWarningFan(length, spreadAngle, rayCount = 5, color = 0x3df5d6) {
+  const group = new THREE.Group();
+  const progressMeshes = [];
+  const count = Math.max(1, rayCount);
+
+  for (let i = 0; i < count; i++) {
+    const offset = count > 1 ? ((i / (count - 1)) - 0.5) * spreadAngle : 0;
+    const arm = new THREE.Group();
+    arm.rotation.y = offset;
+
+    const geo = new THREE.PlaneGeometry(0.68, length);
+    geo.rotateX(-Math.PI * 0.5);
+    geo.translate(0, 0, length * 0.5);
+
+    const fillMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const fill = new THREE.Mesh(geo, fillMat);
+
+    const progMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const prog = new THREE.Mesh(geo.clone(), progMat);
+    prog.scale.set(1, 1, 0.05);
+
+    arm.add(fill, prog);
+    group.add(arm);
+    progressMeshes.push(prog);
+  }
+
+  group.position.y = 0.09;
+  return { group, progressMeshes };
+}
+
 export function createIngredientMesh(ingredientData) {
   const group = new THREE.Group();
   const id = ingredientData.id || 'sunleaf';

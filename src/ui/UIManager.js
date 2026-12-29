@@ -12,6 +12,7 @@ export class UIManager {
       btnContinue: document.getElementById('btn-continue'),
       btnNewGame: document.getElementById('btn-new-game'),
       btnMenuMap: document.getElementById('btn-menu-map'),
+      btnMenuFullscreen: document.getElementById('btn-menu-fullscreen'),
       btnMenuSettings: document.getElementById('btn-menu-settings'),
       menuSaveInfo: document.getElementById('menu-save-info'),
 
@@ -23,16 +24,23 @@ export class UIManager {
       bossName: document.getElementById('boss-name'),
       bossTitle: document.getElementById('boss-title'),
       bossPhaseBadge: document.getElementById('boss-phase-badge'),
+      bossHpTrail: document.getElementById('boss-hp-trail'),
       bossHpFill: document.getElementById('boss-hp-fill'),
       bossHpText: document.getElementById('boss-hp-text'),
+      bossWeakBadge: document.getElementById('boss-weak-badge'),
+      bossResistBadge: document.getElementById('boss-resist-badge'),
+      bossHitFeedback: document.getElementById('boss-hit-feedback'),
       bossWarning: document.getElementById('boss-warning'),
 
       btnInventoryHud: document.getElementById('btn-inventory-hud'),
       btnBrewingHud: document.getElementById('btn-brewing-hud'),
       btnLockOnHud: document.getElementById('btn-lockon-hud'),
       lockOnStateText: document.getElementById('lockon-state-text'),
+      btnFullscreenHud: document.getElementById('btn-fullscreen-hud'),
       btnPause: document.getElementById('btn-pause'),
       btnTouchLock: document.getElementById('btn-touch-lock'),
+      btnTouchDodge: document.getElementById('btn-touch-dodge'),
+      btnTouchWand: document.getElementById('btn-touch-wand'),
       btnTouchSpecial: document.getElementById('btn-touch-special'),
 
       hpFill: document.getElementById('hp-fill'),
@@ -50,9 +58,13 @@ export class UIManager {
       wandElement: document.getElementById('wand-element'),
       primaryName: document.getElementById('primary-name'),
       primaryCd: document.getElementById('primary-cd'),
+      primaryCdBar: document.getElementById('primary-cd-bar'),
       specialName: document.getElementById('special-name'),
       specialCd: document.getElementById('special-cd'),
+      specialCdBar: document.getElementById('special-cd-bar'),
 
+      damageVignette: document.getElementById('damage-vignette'),
+      combatTextLayer: document.getElementById('combat-text-layer'),
       chapterBanner: document.getElementById('chapter-banner'),
       chapterBannerKicker: document.getElementById('chapter-banner-kicker'),
       chapterBannerTitle: document.getElementById('chapter-banner-title'),
@@ -85,6 +97,7 @@ export class UIManager {
       endModal: document.getElementById('end-modal'),
       endTitle: document.getElementById('end-title'),
       endSubtitle: document.getElementById('end-subtitle'),
+      endRewards: document.getElementById('end-rewards'),
       endStats: document.getElementById('end-stats'),
       btnEndNext: document.getElementById('btn-end-next'),
       btnEndRetry: document.getElementById('btn-end-retry'),
@@ -95,10 +108,14 @@ export class UIManager {
       realmMapModal: document.getElementById('realm-map-modal'),
       dialogueModal: document.getElementById('dialogue-modal'),
       loreModal: document.getElementById('lore-modal'),
-      choiceModal: document.getElementById('choice-modal')
+      choiceModal: document.getElementById('choice-modal'),
+      rotateOverlay: document.getElementById('rotate-overlay'),
+      btnRotateFullscreen: document.getElementById('btn-rotate-fullscreen')
     };
 
     this.settingsReturnTarget = 'menu';
+    this._hudCache = {};
+    this._initOrientationAndFullscreen();
   }
 
   bindHandlers(handlers) {
@@ -113,10 +130,13 @@ export class UIManager {
     click(this.el.btnContinue, () => handlers.onContinueRun());
     click(this.el.btnNewGame, () => handlers.onStartRun());
     click(this.el.btnMenuMap, () => handlers.onOpenRealmMap());
+    click(this.el.btnMenuFullscreen, () => this.toggleFullscreen());
     click(this.el.btnMenuSettings, () => this.openSettings('menu'));
     click(this.el.btnInventoryHud, () => handlers.onOpenInventory());
     click(this.el.btnBrewingHud, () => handlers.onOpenBrewing());
     click(this.el.wandCard, () => handlers.onCycleWand());
+    click(this.el.btnFullscreenHud, () => this.toggleFullscreen());
+    click(this.el.btnRotateFullscreen, () => this.toggleFullscreen(true));
     click(this.el.btnPause, () => handlers.onPause());
     click(this.el.btnLockOnHud, () => handlers.onToggleLockOn());
 
@@ -236,6 +256,78 @@ export class UIManager {
     return Boolean(this.el.settingsModal && !this.el.settingsModal.classList.contains('hidden'));
   }
 
+  _initOrientationAndFullscreen() {
+    const onResizeOrRotate = () => this.updateOrientationGuard();
+    window.addEventListener('resize', onResizeOrRotate);
+    window.addEventListener('orientationchange', onResizeOrRotate);
+    document.addEventListener('fullscreenchange', () => {
+      this._syncFullscreenButtons();
+      this.updateOrientationGuard();
+    });
+    document.addEventListener('webkitfullscreenchange', () => {
+      this._syncFullscreenButtons();
+      this.updateOrientationGuard();
+    });
+    this.updateOrientationGuard();
+    this._syncFullscreenButtons();
+  }
+
+  _isMobileTouch() {
+    const hasTouch = 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    return (hasTouch || coarse) && Math.min(window.innerWidth, window.innerHeight) <= 920;
+  }
+
+  isRotateLocked() {
+    return this._isMobileTouch() && window.innerHeight > window.innerWidth;
+  }
+
+  updateOrientationGuard() {
+    if (!this.el.rotateOverlay) return;
+    const locked = this.isRotateLocked();
+    this.el.rotateOverlay.classList.toggle('hidden', !locked);
+  }
+
+  isFullscreen() {
+    return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  async toggleFullscreen(forceEnter = false) {
+    const root = document.documentElement;
+    try {
+      if (!forceEnter && this.isFullscreen()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+      } else if (!this.isFullscreen()) {
+        if (root.requestFullscreen) await root.requestFullscreen();
+        else if (root.webkitRequestFullscreen) await root.webkitRequestFullscreen();
+        else {
+          this.showToast('Fullscreen is not supported in this browser.');
+          return;
+        }
+        if (this._isMobileTouch() && screen.orientation && typeof screen.orientation.lock === 'function') {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }
+    } catch {
+      this.showToast('Fullscreen could not be toggled on this browser.');
+    }
+    this._syncFullscreenButtons();
+    this.updateOrientationGuard();
+  }
+
+  _syncFullscreenButtons() {
+    const active = this.isFullscreen();
+    if (this.el.btnFullscreenHud) {
+      this.el.btnFullscreenHud.textContent = active ? '✕' : '⛶';
+      this.el.btnFullscreenHud.title = active ? 'Exit Fullscreen' : 'Enter Fullscreen';
+      this.el.btnFullscreenHud.classList.toggle('locked', active);
+    }
+    if (this.el.btnMenuFullscreen) {
+      this.el.btnMenuFullscreen.textContent = active ? '✕ Exit Fullscreen' : '⛶ Fullscreen';
+    }
+  }
+
   isAnyOverlayOpen() {
     const overlays = [
       this.el.mainMenu,
@@ -247,7 +339,8 @@ export class UIManager {
       this.el.realmMapModal,
       this.el.dialogueModal,
       this.el.loreModal,
-      this.el.choiceModal
+      this.el.choiceModal,
+      this.el.rotateOverlay
     ];
     return overlays.some((node) => node && !node.classList.contains('hidden'));
   }
@@ -268,6 +361,7 @@ export class UIManager {
     if (this.el.dialogueModal) this.el.dialogueModal.classList.add('hidden');
     if (this.el.loreModal) this.el.loreModal.classList.add('hidden');
     if (this.el.choiceModal) this.el.choiceModal.classList.add('hidden');
+    if (this.el.damageVignette) this.el.damageVignette.classList.remove('low-hp', 'hit');
     this.el.reticle.classList.add('hidden');
 
     const hasProg =
@@ -335,10 +429,22 @@ export class UIManager {
   syncLevelHeader(levelData, dragon) {
     this.el.levelBanner.textContent = `${levelData.subtitle} · ${levelData.name}`;
     if (dragon) {
+      this._bossTrailPct = 100;
+      if (this.el.bossHpTrail) this.el.bossHpTrail.style.width = '100%';
       this.el.bossBarWrap.classList.remove('hidden');
       if (this.el.objectiveBar) this.el.objectiveBar.classList.add('hidden');
       this.el.bossName.textContent = dragon.data.name;
       this.el.bossTitle.textContent = dragon.data.title;
+      const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'None');
+      if (this.el.bossWeakBadge) {
+        this.el.bossWeakBadge.textContent = 'Weak: ' + cap(dragon.data.weakness);
+      }
+      if (this.el.bossResistBadge) {
+        this.el.bossResistBadge.textContent = 'Resists: ' + cap(dragon.data.resistance);
+      }
+      if (this.el.bossHitFeedback) {
+        this.el.bossHitFeedback.classList.add('hidden');
+      }
     } else {
       this.el.bossBarWrap.classList.add('hidden');
       if (this.el.objectiveBar) this.el.objectiveBar.classList.remove('hidden');
@@ -367,12 +473,25 @@ export class UIManager {
     });
   }
 
+  _setTextIfChanged(key, el, val) {
+    if (!el || this._hudCache[key] === val) return;
+    this._hudCache[key] = val;
+    el.textContent = val;
+  }
+
+  _setWidthIfChanged(key, el, pctStr) {
+    if (!el || this._hudCache[key] === pctStr) return;
+    this._hudCache[key] = pctStr;
+    el.style.width = pctStr;
+  }
+
   updateHud({ player, dragon, lockOnEnabled, fps, showFps, saveState, buffPills = [], objectiveText = '', portalReady = false }) {
+    if (this._hudCache.showFps !== showFps) {
+      this._hudCache.showFps = showFps;
+      this.el.fpsCounter.classList.toggle('hidden', !showFps);
+    }
     if (showFps) {
-      this.el.fpsCounter.classList.remove('hidden');
-      this.el.fpsCounter.textContent = `${fps} FPS`;
-    } else {
-      this.el.fpsCounter.classList.add('hidden');
+      this._setTextIfChanged('fps', this.el.fpsCounter, `${fps} FPS`);
     }
 
     // Player vitals
@@ -382,27 +501,53 @@ export class UIManager {
       ? 100
       : (1 - player.dodgeCooldown / player.dodgeCooldownDuration) * 100;
 
-    this.el.hpFill.style.width = `${hpPct}%`;
+    this._setWidthIfChanged('hpW', this.el.hpFill, `${hpPct.toFixed(1)}%`);
+    const isLowHp = player.alive && hpPct <= 25;
+    if (this.el.damageVignette && this._hudCache.lowHp !== isLowHp) {
+      this._hudCache.lowHp = isLowHp;
+      this.el.damageVignette.classList.toggle('low-hp', isLowHp);
+    }
     if (this.el.shieldFill) {
       const shPct = Math.min(100, (player.shieldHp / Math.max(1, player.maxHp)) * 100);
-      this.el.shieldFill.style.width = `${shPct}%`;
+      this._setWidthIfChanged('shW', this.el.shieldFill, `${shPct.toFixed(1)}%`);
     }
     const shText = player.shieldHp > 0 ? ` (+${Math.ceil(player.shieldHp)})` : '';
-    this.el.hpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp} HP${shText}`;
+    this._setTextIfChanged('hpTxt', this.el.hpText, `${Math.ceil(player.hp)} / ${player.maxHp} HP${shText}`);
 
     if (saveState && this._potionSlotEls) {
       const pots = saveState.player.potions || {};
       for (const slot of this._potionSlotEls) {
         const qty = pots[slot.potId] || 0;
-        slot.countEl.textContent = String(qty);
-        slot.btn.disabled = qty <= 0;
+        const k = 'pot_' + slot.potId;
+        if (this._hudCache[k] !== qty) {
+          this._hudCache[k] = qty;
+          slot.countEl.textContent = String(qty);
+          slot.btn.disabled = qty <= 0;
+        }
       }
     }
 
-    this.el.manaFill.style.width = `${mpPct}%`;
-    this.el.manaText.textContent = `${Math.floor(player.mana)} / ${player.maxMana} MP`;
+    this._setWidthIfChanged('mpW', this.el.manaFill, `${mpPct.toFixed(1)}%`);
+    this._setTextIfChanged('mpTxt', this.el.manaText, `${Math.floor(player.mana)} / ${player.maxMana} MP`);
+    this._setWidthIfChanged('stW', this.el.staminaFill, `${Math.max(0, Math.min(100, dodgeReadyPct)).toFixed(1)}%`);
 
-    this.el.staminaFill.style.width = `${Math.max(0, Math.min(100, dodgeReadyPct))}%`;
+    // Touch Dodge & Wand buttons
+    if (this.el.btnTouchDodge) {
+      const dodgeCool = player.dodgeCooldown > 0.05;
+      const dTxt = dodgeCool ? `${player.dodgeCooldown.toFixed(1)}s` : 'DODGE';
+      this._setTextIfChanged('tDodgeTxt', this.el.btnTouchDodge, dTxt);
+      if (this._hudCache.tDodgeCool !== dodgeCool) {
+        this._hudCache.tDodgeCool = dodgeCool;
+        this.el.btnTouchDodge.classList.toggle('cooling', dodgeCool);
+      }
+    }
+    if (this.el.btnTouchWand && saveState) {
+      const canSwap = (saveState.player.unlockedWands || []).length > 1;
+      if (this._hudCache.tWandSwap !== canSwap) {
+        this._hudCache.tWandSwap = canSwap;
+        this.el.btnTouchWand.disabled = !canSwap;
+      }
+    }
 
     // Wand card
     const primary = player.getPrimarySpell();
@@ -411,19 +556,43 @@ export class UIManager {
       this._lastHudWandId = player.wandId;
       this.el.wandHudIcon.innerHTML = getWandIconSvg(player.wandId, 22);
     }
-    this.el.wandName.textContent = player.wandData.name;
-    this.el.wandElement.textContent = player.wandData.element.toUpperCase();
+    this._setTextIfChanged('wandName', this.el.wandName, player.wandData.name);
+    this._setTextIfChanged('wandElem', this.el.wandElement, player.wandData.element.toUpperCase());
+    const cdMult = player.runeMods ? player.runeMods.cooldownMult : 1.0;
+
     if (primary) {
-      this.el.primaryName.textContent = primary.name;
+      this._setTextIfChanged('pName', this.el.primaryName, primary.name);
       const cooling = player.primaryCooldown > 0.02;
-      this.el.primaryCd.textContent = cooling ? `${player.primaryCooldown.toFixed(1)}s` : `${player.getSpellManaCost(primary)} MP`;
-      this.el.primaryCd.classList.toggle('cooling', cooling);
+      const pTxt = cooling ? `${player.primaryCooldown.toFixed(1)}s` : `${player.getSpellManaCost(primary)} MP`;
+      this._setTextIfChanged('pCdTxt', this.el.primaryCd, pTxt);
+      if (this._hudCache.pCool !== cooling) {
+        this._hudCache.pCool = cooling;
+        this.el.primaryCd.classList.toggle('cooling', cooling);
+        if (this.el.primaryCdBar) this.el.primaryCdBar.classList.toggle('cooling', cooling);
+      }
+      if (this.el.primaryCdBar) {
+        const total = Math.max(0.05, primary.cooldown * cdMult);
+        const pct = cooling ? Math.max(0, Math.min(100, (1 - player.primaryCooldown / total) * 100)) : 100;
+        this._setWidthIfChanged('pBar', this.el.primaryCdBar, pct.toFixed(1) + '%');
+      }
     }
+
     if (special) {
-      this.el.specialName.textContent = special.name;
+      this._setTextIfChanged('sName', this.el.specialName, special.name);
       const cooling = player.specialCooldown > 0.02;
-      this.el.specialCd.textContent = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${player.getSpellManaCost(special)} MP`;
-      this.el.specialCd.classList.toggle('cooling', cooling);
+      const sTxt = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${player.getSpellManaCost(special)} MP`;
+      this._setTextIfChanged('sCdTxt', this.el.specialCd, sTxt);
+      if (this._hudCache.sCool !== cooling) {
+        this._hudCache.sCool = cooling;
+        this.el.specialCd.classList.toggle('cooling', cooling);
+        if (this.el.specialCdBar) this.el.specialCdBar.classList.toggle('cooling', cooling);
+        if (this.el.btnTouchSpecial) this.el.btnTouchSpecial.classList.toggle('cooling', cooling);
+      }
+      if (this.el.specialCdBar) {
+        const total = Math.max(0.05, special.cooldown * cdMult);
+        const pct = cooling ? Math.max(0, Math.min(100, (1 - player.specialCooldown / total) * 100)) : 100;
+        this._setWidthIfChanged('sBar', this.el.specialCdBar, pct.toFixed(1) + '%');
+      }
       if (this.el.btnTouchSpecial) {
         const shortLabels = {
           solar_flare: 'FLARE',
@@ -433,32 +602,42 @@ export class UIManager {
           mirage_step: 'BLINK',
           aegis_prism: 'PRISM'
         };
-        this.el.btnTouchSpecial.textContent = cooling
-          ? `${player.specialCooldown.toFixed(1)}s`
-          : (shortLabels[special.id] || 'SPELL');
+        const tSpec = cooling ? `${player.specialCooldown.toFixed(1)}s` : (shortLabels[special.id] || 'SPELL');
+        this._setTextIfChanged('tSpecTxt', this.el.btnTouchSpecial, tSpec);
       }
     }
 
     // Lock-on indicator
-    this.el.btnLockOnHud.classList.toggle('locked', lockOnEnabled);
-    this.el.lockOnStateText.textContent = lockOnEnabled ? 'Locked' : 'Free';
-    if (this.el.btnTouchLock) {
-      this.el.btnTouchLock.classList.toggle('active-lock', lockOnEnabled);
+    if (this._hudCache.lockOn !== lockOnEnabled) {
+      this._hudCache.lockOn = lockOnEnabled;
+      this.el.btnLockOnHud.classList.toggle('locked', lockOnEnabled);
+      this.el.lockOnStateText.textContent = lockOnEnabled ? 'Locked' : 'Free';
+      if (this.el.btnTouchLock) {
+        this.el.btnTouchLock.classList.toggle('active-lock', lockOnEnabled);
+      }
     }
 
     const pills = buffPills.map((b) => `<span class="status-pill ${b.kind}">${b.text}</span>`);
 
     if (dragon) {
       const bPct = (dragon.hp / Math.max(1, dragon.maxHp)) * 100;
-      this.el.bossHpFill.style.width = `${bPct}%`;
-      this.el.bossHpText.textContent = `${Math.ceil(dragon.hp)} / ${dragon.maxHp}`;
-      this.el.bossPhaseBadge.textContent = dragon.phase.label;
+      this._setWidthIfChanged('bHpW', this.el.bossHpFill, `${bPct.toFixed(2)}%`);
+      if (this.el.bossHpTrail) {
+        if (typeof this._bossTrailPct !== 'number' || bPct > this._bossTrailPct) {
+          this._bossTrailPct = bPct;
+        } else {
+          this._bossTrailPct += (bPct - this._bossTrailPct) * 0.08;
+        }
+        this._setWidthIfChanged('bTrailW', this.el.bossHpTrail, `${this._bossTrailPct.toFixed(2)}%`);
+      }
+      this._setTextIfChanged('bHpTxt', this.el.bossHpText, `${Math.ceil(dragon.hp)} / ${dragon.maxHp}`);
+      this._setTextIfChanged('bPhase', this.el.bossPhaseBadge, dragon.phase.label);
 
-      if (dragon.warningText) {
-        this.el.bossWarning.classList.remove('hidden');
-        this.el.bossWarning.textContent = `⚠ ${dragon.warningText}`;
-      } else {
-        this.el.bossWarning.classList.add('hidden');
+      const warn = dragon.warningText ? `⚠ ${dragon.warningText}` : '';
+      if (this._hudCache.bWarn !== warn) {
+        this._hudCache.bWarn = warn;
+        this.el.bossWarning.classList.toggle('hidden', !warn);
+        if (warn) this.el.bossWarning.textContent = warn;
       }
 
       if (dragon.burnTimer > 0) {
@@ -473,10 +652,18 @@ export class UIManager {
         pills.push(`<span class="status-pill root">🌿 Rooted (${dragon.rootTimer.toFixed(1)}s)</span>`);
       }
     } else if (this.el.objectiveBar && objectiveText) {
-      this.el.objectiveBar.textContent = objectiveText;
-      this.el.objectiveBar.classList.toggle('ready', Boolean(portalReady));
+      this._setTextIfChanged('objTxt', this.el.objectiveBar, objectiveText);
+      if (this._hudCache.portalReady !== Boolean(portalReady)) {
+        this._hudCache.portalReady = Boolean(portalReady);
+        this.el.objectiveBar.classList.toggle('ready', Boolean(portalReady));
+      }
     }
-    this.el.statusEffects.innerHTML = pills.join('');
+
+    const statusHtml = pills.join('');
+    if (this._hudCache.statusHtml !== statusHtml) {
+      this._hudCache.statusHtml = statusHtml;
+      this.el.statusEffects.innerHTML = statusHtml;
+    }
   }
 
   updateReticle(x, y, visible, locked) {
@@ -499,10 +686,23 @@ export class UIManager {
     bossName = 'Guardian',
     nextLevelName = '',
     endingTitle = '',
-    endingSummary = ''
+    endingSummary = '',
+    unlockedRewards = []
   }) {
     this.el.endModal.classList.remove('hidden');
     this.el.reticle.classList.add('hidden');
+
+    if (this.el.endRewards) {
+      if (victory && Array.isArray(unlockedRewards) && unlockedRewards.length > 0) {
+        this.el.endRewards.innerHTML = unlockedRewards
+          .map((item) => `<span class="reward-chip">${item}</span>`)
+          .join('');
+        this.el.endRewards.classList.remove('hidden');
+      } else {
+        this.el.endRewards.innerHTML = '';
+        this.el.endRewards.classList.add('hidden');
+      }
+    }
 
     if (this.el.btnEndNext) {
       const showNext = Boolean(victory && nextLevelName);
@@ -530,6 +730,53 @@ export class UIManager {
       <div class="stat-card"><span>HP Remaining</span><strong>${hpRemaining}</strong></div>
       <div class="stat-card"><span>${victory ? 'Essence Gained' : 'Difficulty'}</span><strong>${victory ? `+${rewardEssence}` : difficulty}</strong></div>
     `;
+  }
+
+  flashBossAffinity(isWeakness, isResistance) {
+    if (!this.el.bossHitFeedback || (!isWeakness && !isResistance)) return;
+    const el = this.el.bossHitFeedback;
+    el.textContent = isWeakness ? '✦ WEAKNESS +35%' : '🛡 RESISTED -35%';
+    el.className = 'affinity-feedback ' + (isWeakness ? 'weak' : 'resist');
+    clearTimeout(this._affinityTimer);
+    this._affinityTimer = setTimeout(() => {
+      if (this.el.bossHitFeedback) this.el.bossHitFeedback.classList.add('hidden');
+    }, 900);
+  }
+
+  spawnFloatingText(x, y, text, kind = 'normal') {
+    if (!this.el.combatTextLayer) return;
+    if (!this._ftPool) {
+      this._ftPool = [];
+      this._ftCursor = 0;
+      for (let i = 0; i < 20; i++) {
+        const node = document.createElement('div');
+        node.className = 'float-num hidden';
+        this.el.combatTextLayer.appendChild(node);
+        this._ftPool.push(node);
+      }
+    }
+    const el = this._ftPool[this._ftCursor];
+    this._ftCursor = (this._ftCursor + 1) % this._ftPool.length;
+
+    const jitterX = (Math.random() - 0.5) * 34;
+    const jitterY = (Math.random() - 0.5) * 14;
+    el.textContent = text;
+    el.style.left = Math.round(x + jitterX) + 'px';
+    el.style.top = Math.round(y + jitterY) + 'px';
+    el.className = 'float-num ' + kind;
+    void el.offsetWidth;
+    el.classList.add('anim');
+  }
+
+  flashDamageVignette() {
+    if (!this.el.damageVignette) return;
+    this.el.damageVignette.classList.remove('hit');
+    void this.el.damageVignette.offsetWidth;
+    this.el.damageVignette.classList.add('hit');
+    clearTimeout(this._vignetteTimer);
+    this._vignetteTimer = setTimeout(() => {
+      if (this.el.damageVignette) this.el.damageVignette.classList.remove('hit');
+    }, 340);
   }
 
   showChapterBanner(chapterNum, realmName, stageName) {

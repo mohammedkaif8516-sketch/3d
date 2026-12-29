@@ -17,6 +17,10 @@ export class ArenaBuilder {
     this.ambientLight = null;
     this.hemiLight = null;
     this.accentLight = null;
+    this.rimLight = null;
+    this.currentPresetId = 'medium';
+    this.lightningTimer = 5.0;
+    this.lightningFlash = 0;
 
     this.runeDisc = null;
     this.floatingCaps = [];
@@ -83,7 +87,7 @@ export class ArenaBuilder {
     });
   }
 
-  collectNearbyIngredients(playerPos, pickupRadius = 2.0) {
+  collectNearbyIngredients(playerPos, pickupRadius = 2.0, respawnSec = 26) {
     const picked = [];
     const rSq = pickupRadius * pickupRadius;
     for (const node of this.ingredientNodes) {
@@ -92,7 +96,7 @@ export class ArenaBuilder {
       const dz = playerPos.z - node.z;
       if (dx * dx + dz * dz <= rSq) {
         node.collected = true;
-        node.respawnTimer = 26;
+        node.respawnTimer = respawnSec;
         node.group.visible = false;
         picked.push(node);
       }
@@ -140,8 +144,18 @@ export class ArenaBuilder {
     this.hemiLight = new THREE.HemisphereLight(biomeData.skyBottom, biomeData.groundColor, 0.5);
     this.root.add(this.hemiLight);
 
+    const sunPositions = {
+      enchanted_forest: [22, 34, 18],
+      glacier: [-26, 30, 22],
+      volcano: [16, 26, -22],
+      sunken_ruins: [8, 38, 16],
+      storm_peaks: [-20, 32, -16],
+      void_citadel: [0, 36, -24]
+    };
+    const [sx, sy, sz] = sunPositions[biomeData.id] || [22, 34, 18];
+
     this.sunLight = new THREE.DirectionalLight(biomeData.sunColor, biomeData.sunIntensity);
-    this.sunLight.position.set(22, 34, 18);
+    this.sunLight.position.set(sx, sy, sz);
     this.sunLight.castShadow = Boolean(presetConfig.shadows);
     this.sunLight.shadow.camera.near = 4;
     this.sunLight.shadow.camera.far = 95;
@@ -154,9 +168,19 @@ export class ArenaBuilder {
     this.sunLight.shadow.mapSize.set(presetConfig.shadowMapSize, presetConfig.shadowMapSize);
     this.root.add(this.sunLight);
 
-    this.accentLight = new THREE.PointLight(biomeData.accentLightColor, 2.2, 42, 1.5);
-    this.accentLight.position.set(0, 6.5, -2);
+    this.accentLight = new THREE.PointLight(biomeData.accentLightColor, 2.2, 44, 1.5);
+    this.accentLight.position.set(0, biomeData.id === 'volcano' ? 3.5 : 6.5, -2);
     this.root.add(this.accentLight);
+
+    // Secondary biome rim light (disabled on Low preset for performance)
+    this.rimLight = new THREE.DirectionalLight(biomeData.accentLightColor, 0.55);
+    this.rimLight.position.set(-sx * 0.8, 14, -sz * 0.8);
+    this.rimLight.visible = presetConfig.id !== 'low';
+    this.root.add(this.rimLight);
+
+    this.currentPresetId = presetConfig.id || 'medium';
+    this.lightningTimer = 4.5 + Math.random() * 4.0;
+    this.lightningFlash = 0;
   }
 
   _buildGround(levelData, biomeData) {
@@ -394,6 +418,10 @@ export class ArenaBuilder {
   }
 
   applyPreset(presetConfig) {
+    this.currentPresetId = presetConfig.id || 'medium';
+    if (this.rimLight) {
+      this.rimLight.visible = this.currentPresetId !== 'low';
+    }
     if (this.scene.fog && this.scene.fog.isFog) {
       this.scene.fog.near = presetConfig.fogNear;
       this.scene.fog.far = presetConfig.fogFar;
@@ -426,11 +454,40 @@ export class ArenaBuilder {
   }
 
   update(dt, elapsed) {
+    let lightningTriggered = false;
+    const biomeId = this.currentBiome ? this.currentBiome.id : 'enchanted_forest';
+
     if (this.runeDisc) {
-      this.runeDisc.rotation.z = elapsed * 0.08;
+      this.runeDisc.rotation.z = elapsed * (biomeId === 'void_citadel' ? 0.14 : 0.08);
     }
     if (this.accentLight) {
-      this.accentLight.intensity = 2.0 + Math.sin(elapsed * 2.1) * 0.35;
+      if (biomeId === 'volcano') {
+        this.accentLight.intensity = 2.6 + Math.sin(elapsed * 4.2) * 0.6 + Math.sin(elapsed * 7.5) * 0.25;
+      } else if (biomeId === 'sunken_ruins') {
+        this.accentLight.intensity = 2.1 + Math.sin(elapsed * 1.7) * 0.45;
+      } else if (biomeId === 'void_citadel') {
+        this.accentLight.intensity = 2.35 + Math.sin(elapsed * 3.1) * 0.5;
+      } else {
+        this.accentLight.intensity = 2.0 + Math.sin(elapsed * 2.1) * 0.35;
+      }
+    }
+
+    // Gentle periodic storm lightning pulse in Tempest Crags (Medium/High only)
+    if (biomeId === 'storm_peaks' && this.sunLight && this.currentPresetId !== 'low') {
+      const baseSun = this.currentBiome ? this.currentBiome.sunIntensity : 1.45;
+      this.lightningTimer -= dt;
+      if (this.lightningTimer <= 0) {
+        this.lightningTimer = 6.5 + Math.random() * 6.5;
+        this.lightningFlash = 0.24;
+        lightningTriggered = true;
+      }
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - dt);
+        const pulse = this.lightningFlash / 0.24;
+        this.sunLight.intensity = baseSun + pulse * 1.15;
+      } else {
+        this.sunLight.intensity = baseSun;
+      }
     }
     for (const item of this.floatingCaps) {
       item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.2 + item.phase) * 0.22;
@@ -448,6 +505,7 @@ export class ArenaBuilder {
         node.orb.rotation.y += dt * 1.8;
       }
     }
+    return { lightningTriggered };
   }
 
   getPillars() {
@@ -473,5 +531,6 @@ export class ArenaBuilder {
     this.treeCanopyLowerInstanced = null;
     this.treeCanopyUpperInstanced = null;
     this.bushInstanced = null;
+    this.rimLight = null;
   }
 }

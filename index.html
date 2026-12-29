@@ -34,11 +34,12 @@
           <button type="button" id="btn-continue" class="btn-primary hidden">Continue Journey</button>
           <button type="button" id="btn-new-game" class="btn-primary">Begin Journey</button>
           <button type="button" id="btn-menu-map" class="btn-secondary">Realm Map (6 Realms)</button>
+          <button type="button" id="btn-menu-fullscreen" class="btn-secondary">⛶ Fullscreen</button>
           <button type="button" id="btn-menu-settings" class="btn-secondary">Settings</button>
         </div>
 
         <p id="menu-save-info" class="save-info"></p>
-        <p class="phase-tag">Phase 3 Complete · 6 Realms, Story, Lore & Two Endings</p>
+        <p class="phase-tag">v1.0 Release · 6 Realms, 6 Dragons, 6 Wands & Full Story</p>
       </div>
     </section>
 
@@ -56,8 +57,14 @@
             <span id="boss-phase-badge" class="phase-badge">Phase I</span>
           </div>
           <div class="bar-track boss-track">
+            <div id="boss-hp-trail" class="bar-fill boss-trail-fill"></div>
             <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
             <span id="boss-hp-text" class="bar-label">900 / 900</span>
+          </div>
+          <div class="boss-affinities">
+            <span id="boss-weak-badge" class="affinity-chip weak">Weak: Fire</span>
+            <span id="boss-resist-badge" class="affinity-chip resist">Resists: Nature</span>
+            <span id="boss-hit-feedback" class="affinity-feedback hidden"></span>
           </div>
           <div id="boss-warning" class="boss-warning hidden"></div>
         </div>
@@ -69,6 +76,7 @@
         <button type="button" id="btn-lockon-hud" class="hud-icon-btn" title="Toggle Lock-On (Tab)">
           ◎ <span id="lockon-state-text">Free</span>
         </button>
+        <button type="button" id="btn-fullscreen-hud" class="hud-icon-btn" title="Toggle Fullscreen">⛶</button>
         <button type="button" id="btn-pause" class="hud-icon-btn" title="Pause (Esc)">❚❚</button>
       </div>
 
@@ -101,11 +109,13 @@
           </div>
           <div class="spell-slots">
             <div class="spell-slot">
+              <div id="primary-cd-bar" class="slot-cd-bar"></div>
               <span class="slot-key">LMB</span>
               <span id="primary-name" class="slot-name">Cinder Bolt</span>
               <span id="primary-cd" class="slot-cd">Ready</span>
             </div>
             <div class="spell-slot special">
+              <div id="special-cd-bar" class="slot-cd-bar"></div>
               <span class="slot-key">RMB / Q</span>
               <span id="special-name" class="slot-name">Solar Flare</span>
               <span id="special-cd" class="slot-cd">Ready</span>
@@ -125,6 +135,7 @@
           </div>
         </div>
         <div class="touch-actions">
+          <button type="button" id="btn-touch-wand" class="touch-btn small">WAND</button>
           <button type="button" id="btn-touch-lock" class="touch-btn small">LOCK</button>
           <button type="button" id="btn-touch-dodge" class="touch-btn medium">DODGE</button>
           <button type="button" id="btn-touch-special" class="touch-btn medium special">FLARE</button>
@@ -132,6 +143,8 @@
         </div>
       </div>
 
+      <div id="damage-vignette" class="damage-vignette" aria-hidden="true"></div>
+      <div id="combat-text-layer" class="combat-text-layer" aria-hidden="true"></div>
       <div id="chapter-banner" class="chapter-banner hidden">
         <span id="chapter-banner-kicker" class="chapter-kicker">CHAPTER I</span>
         <strong id="chapter-banner-title">Whispering Thicket</strong>
@@ -216,6 +229,7 @@
       <div class="modal-panel">
         <h2 id="end-title">Shard Recovered</h2>
         <p id="end-subtitle" class="end-subtitle"></p>
+        <div id="end-rewards" class="end-rewards hidden"></div>
         <div id="end-stats" class="end-stats"></div>
         <div class="modal-actions">
           <button type="button" id="btn-end-next" class="btn-primary hidden">Next Stage</button>
@@ -332,6 +346,22 @@
         <h2 id="choice-title">The Fate of the Elder Rune</h2>
         <p id="choice-prompt" class="choice-prompt"></p>
         <div id="choice-options" class="choice-options"></div>
+      </div>
+    </section>
+
+    <!-- Mandatory Mobile Landscape Rotate Overlay (Phase 6) -->
+    <section id="rotate-overlay" class="screen-overlay rotate-overlay hidden" role="dialog" aria-live="polite">
+      <div class="rotate-panel">
+        <div class="rotate-icon-wrap" aria-hidden="true">
+          <svg class="rotate-circle-svg" width="76" height="76" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M51 32 A19 19 0 1 1 44.8 17.8" stroke="#f0be63" stroke-width="4.5" stroke-linecap="round"/>
+            <path d="M46 9.5 L47.2 19.6 L37.1 19.2" stroke="#f0be63" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M13 32 A19 19 0 0 1 19.2 17.8" stroke="#b784ff" stroke-width="3.2" stroke-linecap="round" opacity="0.65"/>
+          </svg>
+        </div>
+        <h2>Rotate Your Device</h2>
+        <p>Runewing plays in landscape mode on mobile. Turn your device sideways to continue.</p>
+        <button type="button" id="btn-rotate-fullscreen" class="btn-primary">⛶ Enter Fullscreen Landscape</button>
       </div>
     </section>
   </div>
