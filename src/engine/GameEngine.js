@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BIOMES, CAMPAIGN_ORDER, DIFFICULTIES, LEVELS } from '../data/levels.js';
 import { ExplorationManager } from '../world/ExplorationManager.js';
+import { StorySystem } from '../systems/StorySystem.js';
 import { DRAGONS } from '../data/dragons.js';
 import { WANDS, WAND_ORDER } from '../data/wands.js';
 import { RUNES, RUNE_ORDER } from '../data/runes.js';
@@ -20,7 +21,7 @@ import { Dragon } from '../entities/Dragon.js';
 import { Projectile } from '../entities/Projectile.js';
 
 export class GameEngine {
-  constructor({ canvas, audio, saveManager, saveState, ui, inventoryUI, brewingUI, realmMapUI }) {
+  constructor({ canvas, audio, saveManager, saveState, ui, inventoryUI, brewingUI, realmMapUI, dialogueUI }) {
     this.canvas = canvas;
     this.audio = audio;
     this.saveManager = saveManager;
@@ -29,6 +30,8 @@ export class GameEngine {
     this.inventoryUI = inventoryUI;
     this.brewingUI = brewingUI;
     this.realmMapUI = realmMapUI;
+    this.dialogueUI = dialogueUI;
+    this.storySystem = new StorySystem();
     this.runeSystem = new RuneSystem();
     this.potionSystem = new PotionSystem();
     this.activeDecoy = null;
@@ -140,6 +143,8 @@ export class GameEngine {
     this.input.setGameplayActive(true);
     this.input.updateTouchVisibility(this.saveState.settings.forceTouchControls);
     this.ui.showGameplayHud();
+    this.ui.showChapterBanner(this.currentLevel.chapter || 1, this.currentBiome.name, this.currentLevel.name);
+
     const wName = this.player.wandData.name;
     if (this.dragon) {
       const dName = this.dragon.data.name;
@@ -150,6 +155,13 @@ export class GameEngine {
       this.audio.playDragonRoar();
     } else {
       this.ui.showToast(`${this.currentBiome.name} · Clear Anchors & Sentinels to open the Portal!`);
+    }
+
+    const introScene = this.storySystem.getIntroSceneForLevel(targetId, this.saveState);
+    if (introScene && this.dialogueUI) {
+      this.storySystem.markSceneSeen(this.saveState, introScene.id);
+      this.saveManager.save(this.saveState);
+      this._openStoryScene(introScene, null, true);
     }
   }
 
@@ -233,10 +245,88 @@ export class GameEngine {
     }
   }
 
+  _openStoryScene(scene, onDone = null, resumeAfter = true) {
+    if (!this.dialogueUI || !scene) {
+      if (onDone) onDone();
+      return;
+    }
+    this.input.setGameplayActive(false);
+    this.ui.hideReticle();
+    if (resumeAfter && this.mode === 'playing') {
+      this.mode = 'paused';
+    }
+    this.dialogueUI.showScene(scene, this.storySystem, () => {
+      if (resumeAfter && this.mode === 'paused') {
+        this.mode = 'playing';
+        this.resumeGraceTimer = 0.5;
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.55);
+        this.input.setGameplayActive(true);
+      }
+      if (onDone) onDone();
+    });
+  }
+
+  _openLorePickup(loreId) {
+    const entry = this.storySystem.getLore(loreId);
+    if (!this.dialogueUI || !entry) return;
+    this.input.setGameplayActive(false);
+    this.ui.hideReticle();
+    if (this.mode === 'playing') {
+      this.mode = 'paused';
+    }
+    this.dialogueUI.showLoreCard(entry, () => {
+      if (this.mode === 'paused') {
+        this.mode = 'playing';
+        this.resumeGraceTimer = 0.5;
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.55);
+        this.input.setGameplayActive(true);
+      }
+    });
+  }
+
+  openLoreCodex() {
+    if (!this.dialogueUI || this.ui.isSettingsOpen()) return;
+    const fromMap = this.modalOpen === 'map';
+    const fromPause = !fromMap && this.mode === 'paused';
+    if (this.realmMapUI) this.realmMapUI.close();
+    if (this.inventoryUI) this.inventoryUI.close();
+    if (this.brewingUI) this.brewingUI.close();
+    this.ui.hidePauseMenu();
+    this.ui.hideReticle();
+    this.input.setGameplayActive(false);
+    if (this.mode === 'playing') this.mode = 'paused';
+
+    this.dialogueUI.showLoreCodex(this.saveState, this.storySystem, () => {
+      if (fromMap) {
+        this.openRealmMap();
+      } else if (fromPause) {
+        this.ui.showPauseMenu();
+      } else if (this.mode === 'paused') {
+        this.mode = 'playing';
+        this.resumeGraceTimer = 0.5;
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.55);
+        this.input.setGameplayActive(true);
+      }
+    });
+  }
+
+  _openFinalChoice(onChosen) {
+    if (!this.dialogueUI) {
+      if (onChosen) onChosen(null);
+      return;
+    }
+    this.input.setGameplayActive(false);
+    this.ui.hideReticle();
+    this.dialogueUI.showFinalChoice(this.storySystem.getFinalChoice(), this.storySystem, (opt) => {
+      if (onChosen) onChosen(opt);
+    });
+  }
+
   closeModals(allowResume = true) {
     if (this.inventoryUI) this.inventoryUI.close();
     if (this.brewingUI) this.brewingUI.close();
     if (this.realmMapUI) this.realmMapUI.close();
+    if (this.dialogueUI) this.dialogueUI.hide();
     const hadModal = Boolean(this.modalOpen);
     const returnToPause = this.modalReturnToPause;
     const prevMode = this.modalReturnMode;
@@ -474,6 +564,10 @@ export class GameEngine {
     const actions = this.input.consumeFrameActions();
 
     if (actions.pausePressed) {
+      if (this.dialogueUI && this.dialogueUI.isOpen) {
+        this.dialogueUI.handleEscape();
+        return;
+      }
       if (this.ui.isSettingsOpen()) {
         this.ui.closeSettings();
         return;
@@ -492,19 +586,21 @@ export class GameEngine {
       }
     }
 
-    if (actions.inventoryPressed && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
+    const storyOpen = Boolean(this.dialogueUI && this.dialogueUI.isOpen);
+
+    if (actions.inventoryPressed && !storyOpen && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
       if (this.modalOpen === 'inventory') this.closeModals();
       else this.openInventory();
       return;
     }
 
-    if (actions.brewingPressed && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
+    if (actions.brewingPressed && !storyOpen && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
       if (this.modalOpen === 'brewing') this.closeModals();
       else this.openBrewing();
       return;
     }
 
-    if (actions.mapPressed && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
+    if (actions.mapPressed && !storyOpen && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
       if (this.modalOpen === 'map') this.closeModals();
       else this.openRealmMap();
       return;
@@ -524,7 +620,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.mode !== 'playing' || this.modalOpen || this.ui.isAnyOverlayOpen()) {
+    if (this.mode !== 'playing' || this.modalOpen || this.ui.isAnyOverlayOpen() || (this.dialogueUI && this.dialogueUI.isOpen)) {
       this.particles.update(dt);
       return;
     }
@@ -1116,6 +1212,7 @@ export class GameEngine {
         this.saveManager.save(this.saveState);
         this.audio.playPickup();
         this.ui.showToast(`✦ Lore Tablet discovered (+${essenceReward} Essence)`);
+        this._openLorePickup(loreId);
       },
       onEnterPortal: () => {
         if (this.mode === 'playing') {
@@ -1368,18 +1465,53 @@ export class GameEngine {
     }
 
     const nextLvl = this.nextLevelId ? LEVELS[this.nextLevelId] : null;
-    this.ui.showEndScreen({
-      victory,
-      runTime: this.runTime,
-      damageDealt: this.damageDealtTotal,
-      hpRemaining: Math.round(this.player.hp),
-      difficulty: this.difficulty.label,
-      rewardEssence: victory ? (this.currentLevel.rewardEssence || 100) : 0,
-      levelName: this.currentLevel.name,
-      isBoss: this.currentLevel.type === 'boss',
-      bossName: this.dragon ? this.dragon.data.name : 'Guardian',
-      nextLevelName: nextLvl ? nextLvl.name : ''
-    });
+    const showSummary = (endingObj = null) => {
+      this.ui.showEndScreen({
+        victory,
+        runTime: this.runTime,
+        damageDealt: this.damageDealtTotal,
+        hpRemaining: Math.round(this.player.hp),
+        difficulty: this.difficulty.label,
+        rewardEssence: victory ? (this.currentLevel.rewardEssence || 100) : 0,
+        levelName: this.currentLevel.name,
+        isBoss: this.currentLevel.type === 'boss',
+        bossName: this.dragon ? this.dragon.data.name : 'Guardian',
+        nextLevelName: nextLvl ? nextLvl.name : '',
+        endingTitle: endingObj ? endingObj.title : '',
+        endingSummary: endingObj ? endingObj.summary : ''
+      });
+    };
+
+    if (victory && this.currentLevel.id === 'void_boss_1' && this.dialogueUI) {
+      this._openFinalChoice((opt) => {
+        if (!opt) {
+          showSummary();
+          return;
+        }
+        this.saveState.progress.ending = opt.endingId;
+        this.saveManager.save(this.saveState);
+        const endingObj = this.storySystem.getEnding(opt.endingId);
+        const epilogueScene = this.storySystem.getScene(opt.sceneId);
+        if (epilogueScene) {
+          this._openStoryScene(epilogueScene, () => showSummary(endingObj), false);
+        } else {
+          showSummary(endingObj);
+        }
+      });
+      return;
+    }
+
+    if (victory && this.dialogueUI) {
+      const vScene = this.storySystem.getVictorySceneForLevel(this.currentLevel.id, this.saveState);
+      if (vScene) {
+        this.storySystem.markSceneSeen(this.saveState, vScene.id);
+        this.saveManager.save(this.saveState);
+        this._openStoryScene(vScene, () => showSummary(), false);
+        return;
+      }
+    }
+
+    showSummary();
   }
 
   _clearProjectiles() {

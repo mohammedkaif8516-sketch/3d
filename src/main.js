@@ -5,6 +5,7 @@ import { UIManager } from './ui/UIManager.js';
 import { InventoryUI } from './ui/InventoryUI.js';
 import { BrewingUI } from './ui/BrewingUI.js';
 import { RealmMapUI } from './ui/RealmMapUI.js';
+import { DialogueUI } from './ui/DialogueUI.js';
 import { GameEngine } from './engine/GameEngine.js';
 
 function bootstrap() {
@@ -19,6 +20,7 @@ function bootstrap() {
   const inventoryUI = new InventoryUI();
   const brewingUI = new BrewingUI();
   const realmMapUI = new RealmMapUI();
+  const dialogueUI = new DialogueUI();
   const engine = new GameEngine({
     canvas,
     audio,
@@ -27,7 +29,12 @@ function bootstrap() {
     ui,
     inventoryUI,
     brewingUI,
-    realmMapUI
+    realmMapUI,
+    dialogueUI
+  });
+
+  dialogueUI.bindHandlers({
+    onUiClick: () => audio.playUiClick()
   });
 
   realmMapUI.bindHandlers({
@@ -67,6 +74,7 @@ function bootstrap() {
     onOpenInventory: () => engine.openInventory(),
     onOpenBrewing: () => engine.openBrewing(),
     onOpenRealmMap: () => engine.openRealmMap(),
+    onOpenLoreCodex: () => engine.openLoreCodex(),
     onCycleWand: () => engine.cycleWand(1),
     onUsePotionSlot: (slotIdx) => engine.usePotionSlot(slotIdx),
     onSelectDifficulty: (diff) => engine.applyDifficulty(diff),

@@ -49,6 +49,7 @@ export class SaveManager {
         completedLevels: [],
         shards: [],
         loreFound: [],
+        seenScenes: [],
         victories: 0,
         bestTimes: {},
         ending: null
@@ -125,6 +126,8 @@ export class SaveManager {
           ...sp,
           unlockedLevels: baseUnlocked,
           completedLevels: completed,
+          loreFound: Array.isArray(sp.loreFound) ? sp.loreFound : [],
+          seenScenes: Array.isArray(sp.seenScenes) ? sp.seenScenes : [],
           bestTimes: {
             ...defaults.progress.bestTimes,
             ...(sp.bestTimes || {})
