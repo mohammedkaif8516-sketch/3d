@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#100d18" />
+  <title>Runewing — Shards of the Elder Rune</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <div id="ui-root">
+    <!-- Reticle -->
+    <div id="reticle" class="hidden" aria-hidden="true">
+      <div class="reticle-ring"></div>
+      <div class="reticle-dot"></div>
+    </div>
+
+    <!-- Main Menu -->
+    <section id="main-menu" class="screen-overlay">
+      <div class="menu-panel">
+        <div class="emblem">✦</div>
+        <h1 class="game-title">RUNEWING</h1>
+        <p class="game-subtitle">Shards of the Elder Rune</p>
+
+        <div class="difficulty-row" id="menu-difficulty" role="group" aria-label="Difficulty">
+          <button type="button" class="pill-btn" data-diff="easy">Easy</button>
+          <button type="button" class="pill-btn active" data-diff="normal">Normal</button>
+          <button type="button" class="pill-btn" data-diff="hard">Hard</button>
+        </div>
+
+        <div class="menu-actions">
+          <button type="button" id="btn-continue" class="btn-primary hidden">Continue Journey</button>
+          <button type="button" id="btn-new-game" class="btn-primary">Begin Trial</button>
+          <button type="button" id="btn-menu-settings" class="btn-secondary">Settings</button>
+        </div>
+
+        <p id="menu-save-info" class="save-info"></p>
+        <p class="phase-tag">Phase 1 Playable Build · Enchanted Forest Boss Trial</p>
+      </div>
+    </section>
+
+    <!-- In-Game HUD -->
+    <section id="hud" class="hidden">
+      <div id="fps-counter" class="hud-chip hidden">60 FPS</div>
+
+      <div id="hud-top-center">
+        <div id="level-banner" class="level-banner">Whispering Thicket · Clearing of Cinders</div>
+        <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+          <div class="boss-header">
+            <span id="boss-name">Sylvaris</span>
+            <span id="boss-title" class="boss-title">The Thorn-Crowned</span>
+            <span id="boss-phase-badge" class="phase-badge">Phase I</span>
+          </div>
+          <div class="bar-track boss-track">
+            <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
+            <span id="boss-hp-text" class="bar-label">900 / 900</span>
+          </div>
+          <div id="boss-warning" class="boss-warning hidden"></div>
+        </div>
+      </div>
+
+      <div id="hud-top-right">
+        <button type="button" id="btn-lockon-hud" class="hud-icon-btn" title="Toggle Lock-On (Tab)">
+          ◎ <span id="lockon-state-text">Free</span>
+        </button>
+        <button type="button" id="btn-pause" class="hud-icon-btn" title="Pause (Esc)">❚❚</button>
+      </div>
+
+      <div id="hud-bottom-left">
+        <div class="vital-group">
+          <div class="bar-track hp-track">
+            <div id="hp-fill" class="bar-fill hp-fill"></div>
+            <span id="hp-text" class="bar-label">100 / 100 HP</span>
+          </div>
+          <div class="bar-track mana-track">
+            <div id="mana-fill" class="bar-fill mana-fill"></div>
+            <span id="mana-text" class="bar-label">100 / 100 MP</span>
+          </div>
+          <div class="bar-track stamina-track">
+            <div id="stamina-fill" class="bar-fill stamina-fill"></div>
+            <span class="bar-label small">Dodge</span>
+          </div>
+        </div>
+        <div id="status-effects" class="status-row"></div>
+      </div>
+
+      <div id="hud-bottom-right">
+        <div id="wand-card" class="wand-card">
+          <div class="wand-card-top">
+            <span id="wand-name" class="wand-name">Embertwig</span>
+            <span id="wand-element" class="wand-elem">FIRE</span>
+          </div>
+          <div class="spell-slots">
+            <div class="spell-slot">
+              <span class="slot-key">LMB</span>
+              <span id="primary-name" class="slot-name">Cinder Bolt</span>
+              <span id="primary-cd" class="slot-cd">Ready</span>
+            </div>
+            <div class="spell-slot special">
+              <span class="slot-key">RMB / Q</span>
+              <span id="special-name" class="slot-name">Solar Flare</span>
+              <span id="special-cd" class="slot-cd">Ready</span>
+            </div>
+          </div>
+        </div>
+        <div id="controls-hint" class="controls-hint">
+          WASD Move · Mouse Aim · LMB Cast · RMB/Q Flare · Space Dodge · Tab Lock-On · Esc Pause
+        </div>
+      </div>
+
+      <!-- Mobile Touch Controls -->
+      <div id="mobile-controls" class="mobile-controls hidden">
+        <div id="touch-joystick-zone" class="joystick-zone">
+          <div id="touch-joystick-base" class="joystick-base">
+            <div id="touch-joystick-knob" class="joystick-knob"></div>
+          </div>
+        </div>
+        <div class="touch-actions">
+          <button type="button" id="btn-touch-lock" class="touch-btn small">LOCK</button>
+          <button type="button" id="btn-touch-dodge" class="touch-btn medium">DODGE</button>
+          <button type="button" id="btn-touch-special" class="touch-btn medium special">FLARE</button>
+          <button type="button" id="btn-touch-primary" class="touch-btn large primary">CAST</button>
+        </div>
+      </div>
+
+      <div id="toast-container" class="toast-container"></div>
+    </section>
+
+    <!-- Pause Modal -->
+    <section id="pause-menu" class="screen-overlay hidden">
+      <div class="modal-panel">
+        <h2>Paused</h2>
+        <div class="modal-actions">
+          <button type="button" id="btn-resume" class="btn-primary">Resume</button>
+          <button type="button" id="btn-restart" class="btn-secondary">Restart Trial</button>
+          <button type="button" id="btn-pause-settings" class="btn-secondary">Settings</button>
+          <button type="button" id="btn-reset-save" class="btn-danger">Reset Saved Progress</button>
+          <button type="button" id="btn-quit-menu" class="btn-secondary">Main Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings Modal -->
+    <section id="settings-modal" class="screen-overlay hidden">
+      <div class="modal-panel wide">
+        <h2>Settings</h2>
+
+        <div class="setting-block">
+          <label class="setting-label">Graphics Preset (Instant — No Reload)</label>
+          <div class="pill-group" id="setting-preset">
+            <button type="button" class="pill-btn" data-preset="low">Low</button>
+            <button type="button" class="pill-btn" data-preset="medium">Medium</button>
+            <button type="button" class="pill-btn" data-preset="high">High</button>
+          </div>
+          <p id="setting-preset-desc" class="setting-desc"></p>
+        </div>
+
+        <div class="setting-block">
+          <label class="setting-label">Difficulty</label>
+          <div class="pill-group" id="setting-difficulty">
+            <button type="button" class="pill-btn" data-diff="easy">Easy</button>
+            <button type="button" class="pill-btn" data-diff="normal">Normal</button>
+            <button type="button" class="pill-btn" data-diff="hard">Hard</button>
+          </div>
+        </div>
+
+        <div class="setting-block row-between">
+          <label class="setting-label" for="setting-volume">Master Volume</label>
+          <div class="range-wrap">
+            <input type="range" id="setting-volume" min="0" max="100" value="70" />
+            <span id="setting-volume-val">70%</span>
+          </div>
+        </div>
+
+        <div class="setting-block row-between">
+          <label class="setting-label" for="setting-shake">Screen Shake</label>
+          <input type="checkbox" id="setting-shake" checked />
+        </div>
+
+        <div class="setting-block row-between">
+          <label class="setting-label" for="setting-fps">Show FPS Counter</label>
+          <input type="checkbox" id="setting-fps" />
+        </div>
+
+        <div class="setting-block row-between">
+          <label class="setting-label" for="setting-touch-force">Always Show Touch Controls</label>
+          <input type="checkbox" id="setting-touch-force" />
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-close-settings" class="btn-primary">Done</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Victory / Defeat Modal -->
+    <section id="end-modal" class="screen-overlay hidden">
+      <div class="modal-panel">
+        <h2 id="end-title">Shard Recovered</h2>
+        <p id="end-subtitle" class="end-subtitle"></p>
+        <div id="end-stats" class="end-stats"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-end-retry" class="btn-primary">Play Again</button>
+          <button type="button" id="btn-end-menu" class="btn-secondary">Main Menu</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
