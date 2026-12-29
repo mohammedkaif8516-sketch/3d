@@ -23,6 +23,7 @@ export class InputManager {
     this.potionSlotPressed = -1;
     this.inventoryPressed = false;
     this.brewingPressed = false;
+    this.mapPressed = false;
     this.cycleWandDelta = 0;
 
     this.gameplayActive = false;
@@ -64,6 +65,10 @@ export class InputManager {
       }
       if (!e.repeat && e.code === 'KeyB') {
         this.brewingPressed = true;
+        return;
+      }
+      if (!e.repeat && e.code === 'KeyM') {
+        this.mapPressed = true;
         return;
       }
       if (!this.gameplayActive) return;
@@ -335,6 +340,7 @@ export class InputManager {
       potionSlotPressed: this.potionSlotPressed,
       inventoryPressed: this.inventoryPressed,
       brewingPressed: this.brewingPressed,
+      mapPressed: this.mapPressed,
       cycleWandDelta: this.cycleWandDelta,
       aimYawDelta: this.aimYawDelta,
       aimPitchDelta: this.aimPitchDelta
@@ -348,6 +354,7 @@ export class InputManager {
     this.potionSlotPressed = -1;
     this.inventoryPressed = false;
     this.brewingPressed = false;
+    this.mapPressed = false;
     this.cycleWandDelta = 0;
     this.aimYawDelta = 0;
     this.aimPitchDelta = 0;

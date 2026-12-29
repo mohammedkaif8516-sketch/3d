@@ -44,7 +44,8 @@ export class SaveManager {
         potions: { health_elixir: 1, mana_tonic: 1 }
       },
       progress: {
-        currentLevelId: 'forest_boss_1',
+        currentLevelId: 'forest_exp_1',
+        unlockedLevels: ['forest_exp_1'],
         completedLevels: [],
         shards: [],
         loreFound: [],
@@ -107,14 +108,29 @@ export class SaveManager {
           ...((saved.player && saved.player.socketedRunes) || {})
         }
       },
-      progress: {
-        ...defaults.progress,
-        ...(saved.progress || {}),
-        bestTimes: {
-          ...defaults.progress.bestTimes,
-          ...((saved.progress && saved.progress.bestTimes) || {})
+      progress: (() => {
+        const sp = saved.progress || {};
+        const completed = Array.isArray(sp.completedLevels) ? sp.completedLevels : [];
+        const baseUnlocked = Array.isArray(sp.unlockedLevels) && sp.unlockedLevels.length > 0
+          ? [...sp.unlockedLevels]
+          : ['forest_exp_1'];
+        if (!baseUnlocked.includes('forest_exp_1')) baseUnlocked.unshift('forest_exp_1');
+        if (completed.includes('forest_boss_1')) {
+          for (const id of ['forest_exp_2', 'forest_boss_1', 'glacier_exp_1']) {
+            if (!baseUnlocked.includes(id)) baseUnlocked.push(id);
+          }
         }
-      }
+        return {
+          ...defaults.progress,
+          ...sp,
+          unlockedLevels: baseUnlocked,
+          completedLevels: completed,
+          bestTimes: {
+            ...defaults.progress.bestTimes,
+            ...(sp.bestTimes || {})
+          }
+        };
+      })()
     };
   }
 

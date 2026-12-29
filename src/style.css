@@ -1364,3 +1364,128 @@ input[type="checkbox"] {
   font-size: 0.68rem;
   line-height: 1;
 }
+
+/* Phase 3 Part 2: Objective Bar & Realm Map */
+.objective-bar {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(14, 11, 22, 0.78);
+  border: 1px solid var(--panel-border);
+  color: var(--text-main);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: center;
+}
+
+.objective-bar.ready {
+  border-color: var(--gold);
+  color: #fff3c4;
+  box-shadow: 0 0 14px rgba(240, 190, 99, 0.35);
+}
+
+.map-chapters-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.realm-chapter {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.realm-chapter-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.9rem;
+}
+
+.realm-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.realm-theme-tag {
+  margin-left: auto;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.realm-stages-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.stage-btn {
+  padding: 8px 9px;
+  border-radius: 8px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stage-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: rgba(158, 107, 255, 0.16);
+}
+
+.stage-btn.boss {
+  border-color: rgba(196, 158, 255, 0.38);
+  background: rgba(158, 107, 255, 0.1);
+}
+
+.stage-btn.done {
+  border-color: rgba(84, 196, 137, 0.55);
+}
+
+.stage-btn.current {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px rgba(240, 190, 99, 0.35);
+}
+
+.stage-btn.locked {
+  opacity: 0.44;
+  cursor: default;
+}
+
+.stage-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.stage-btn.boss .stage-top {
+  color: #e4b8ff;
+}
+
+.stage-btn.done .stage-top span:last-child {
+  color: var(--stamina-color);
+}
+
+.stage-name {
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+@media (max-width: 640px) {
+  .realm-stages-row {
+    grid-template-columns: 1fr;
+  }
+}

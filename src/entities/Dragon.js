@@ -6,22 +6,55 @@ import {
   createWarningRing
 } from '../engine/ProceduralAssets.js';
 
+const FALLBACK_PALETTES = {
+  frost: { primary: 0x3b7aa3, secondary: 0x1f415c, belly: 0x99d6f0, wingMembrane: 0x4ca9d9, horns: 0xe6f7ff, runeGlow: 0x67d8ff, eyes: 0xd9f7ff },
+  fire: { primary: 0x6e241b, secondary: 0x3b1311, belly: 0x9c4524, wingMembrane: 0x8f2e17, horns: 0x4d3a36, runeGlow: 0xff6b2b, eyes: 0xffe066 },
+  nature: { primary: 0x265f66, secondary: 0x153942, belly: 0x568d8c, wingMembrane: 0x1f4f5c, horns: 0xc2ded8, runeGlow: 0x3df5d6, eyes: 0x9ef0eb },
+  storm: { primary: 0x3d3666, secondary: 0x211d3d, belly: 0x686599, wingMembrane: 0x503a8f, horns: 0xded6ff, runeGlow: 0xb784ff, eyes: 0xfff08a },
+  shadow: { primary: 0x221633, secondary: 0x120b1f, belly: 0x463063, wingMembrane: 0x4d1d6b, horns: 0xc4b5fd, runeGlow: 0xe056ff, eyes: 0x22d3ee }
+};
+
+function normalizeDragonData(raw) {
+  const pal = FALLBACK_PALETTES[raw.element] || FALLBACK_PALETTES.shadow;
+  const glow = (raw.colors && raw.colors.runeGlow) || pal.runeGlow;
+  return {
+    moveSpeed: 5.4,
+    turnSpeed: 2.8,
+    scale: 1.04,
+    bodyRadius: 2.6,
+    weaknessMult: 1.35,
+    resistanceMult: 0.65,
+    colors: pal,
+    phases: [
+      { id: 1, label: 'Phase I', hpThreshold: 1.0, speedMult: 1.0, cooldownMult: 1.0, meteorCount: 2, announcement: null },
+      { id: 2, label: 'Phase II · Awakened Shard', hpThreshold: 0.5, speedMult: 1.25, cooldownMult: 0.76, meteorCount: 4, announcement: raw.name + ' unleashes the Elder Shard!' }
+    ],
+    attacks: {
+      breath: { id: 'breath', label: 'Elemental Breath', type: 'cone', minRange: 3.5, maxRange: 16, coneAngle: 0.68, telegraphTime: 1.1, activeTime: 0.72, damage: 21, cooldown: 5.2, warningColor: glow },
+      sweep: { id: 'sweep', label: 'Wing & Tail Sweep', type: 'ring', minRange: 0, maxRange: 7.6, radius: 7.8, telegraphTime: 0.85, activeTime: 0.3, damage: 23, cooldown: 4.3, warningColor: 0xff6b57 },
+      barrage: { id: 'barrage', label: 'Shard Barrage', type: 'meteors', minRange: 6, maxRange: 28, radius: 3.4, telegraphTime: 1.3, activeTime: 0.35, damage: 25, cooldown: 6.2, warningColor: glow },
+      lunge: { id: 'lunge', label: 'Sovereign Lunge', type: 'lunge', minRange: 8, maxRange: 22, lungeDistance: 14, hitWidth: 3.7, telegraphTime: 0.98, activeTime: 0.55, damage: 22, cooldown: 6.5, warningColor: 0xff9f43 }
+    },
+    ...raw
+  };
+}
+
 export class Dragon {
   constructor(scene, dragonData, difficultyConfig) {
     this.scene = scene;
-    this.data = dragonData;
+    this.data = normalizeDragonData(dragonData);
     this.difficulty = difficultyConfig;
 
-    this.maxHp = Math.round(dragonData.maxHp * difficultyConfig.enemyHpMult);
+    this.maxHp = Math.round(this.data.maxHp * difficultyConfig.enemyHpMult);
     this.hp = this.maxHp;
     this.alive = true;
 
     this.position = new THREE.Vector3(0, 0, -10);
     this.facingYaw = 0; // +Z forward in local space
-    this.bodyRadius = dragonData.bodyRadius || 2.6;
+    this.bodyRadius = this.data.bodyRadius || 2.6;
 
     this.currentPhaseIndex = 0;
-    this.phase = dragonData.phases[0];
+    this.phase = this.data.phases[0];
 
     this.state = 'chase'; // chase | telegraph | active | recover | dead
     this.stateTimer = 0;
@@ -49,7 +82,7 @@ export class Dragon {
 
     this.parts = {};
     this.flashMaterials = [];
-    this.mesh = this._buildDragonModel(dragonData.colors);
+    this.mesh = this._buildDragonModel(this.data.colors);
     this.vineCage = createVineCageMesh();
     this.mesh.add(this.vineCage);
     this.mesh.position.copy(this.position);

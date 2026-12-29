@@ -50,18 +50,16 @@ export class ArenaBuilder {
     this._buildLights(biomeData, presetConfig);
     this._buildGround(levelData, biomeData);
     this._buildPillars(levelData, biomeData);
-    this._buildIngredients(levelData);
+    this._buildIngredients(levelData, biomeData);
     this._buildVegetation(levelData, biomeData, presetConfig);
   }
 
-  _buildIngredients(levelData) {
+  _buildIngredients(levelData, biomeData) {
     this.ingredientNodes = [];
     const r = (levelData.arenaRadius || 27) * 0.78;
-    // Place 8 glowing harvestable alchemy ingredients around the clearing
-    const spawns = [
-      'sunleaf', 'dew_moss', 'frost_crystal', 'cinder_ash',
-      'abyss_pearl', 'storm_feather', 'sunleaf', 'dew_moss'
-    ];
+    const spawns = (biomeData && Array.isArray(biomeData.herbs) && biomeData.herbs.length > 0)
+      ? biomeData.herbs
+      : ['sunleaf', 'dew_moss', 'frost_crystal', 'cinder_ash', 'abyss_pearl', 'storm_feather'];
     spawns.forEach((ingId, idx) => {
       const data = INGREDIENTS[ingId] || INGREDIENTS[INGREDIENT_ORDER[0]];
       const angle = (idx / spawns.length) * Math.PI * 2 + 0.35;
@@ -192,7 +190,8 @@ export class ArenaBuilder {
     this.root.add(borderRing);
 
     // Glowing Elder Rune circle at centre
-    const runeTex = createRuneDiscTexture(biomeData.runeColor);
+    const runeCol = biomeData.runeColor || biomeData.accentLightColor || 0xb774ff;
+    const runeTex = createRuneDiscTexture(runeCol);
     this.runeDisc = new THREE.Mesh(
       new THREE.PlaneGeometry(16, 16),
       new THREE.MeshBasicMaterial({
@@ -213,7 +212,7 @@ export class ArenaBuilder {
     this.floatingCaps = [];
     const defs = levelData.pillars || [];
     for (const def of defs) {
-      const { group, cap } = createRunePillar(def.height, def.radius, biomeData.runeColor);
+      const { group, cap } = createRunePillar(def.height, def.radius, biomeData.runeColor || biomeData.accentLightColor || 0xb774ff);
       group.position.set(def.x, 0, def.z);
       this.root.add(group);
       this.floatingCaps.push({ mesh: cap, baseY: cap.position.y, phase: Math.random() * Math.PI * 2 });
@@ -260,28 +259,98 @@ export class ArenaBuilder {
       });
     }
 
-    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.55, 4.2, 6);
-    trunkGeo.translate(0, 2.1, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({
-      color: biomeData.trunkColor || 0x3d2c24,
-      roughness: 0.92
-    });
+    let trunkGeo;
+    let trunkMat;
+    let canopyLowerGeo;
+    let canopyUpperGeo;
+    let canopyMat;
+    let bushGeo;
+    let bushMat;
 
-    const canopyLowerGeo = new THREE.ConeGeometry(2.35, 5.2, 7);
-    canopyLowerGeo.translate(0, 5.2, 0);
-    const canopyUpperGeo = new THREE.ConeGeometry(1.75, 4.2, 7);
-    canopyUpperGeo.translate(0, 7.6, 0);
-    const canopyMat = new THREE.MeshStandardMaterial({
-      color: biomeData.treeColor || 0x274d36,
-      roughness: 0.86
-    });
-
-    const bushGeo = new THREE.DodecahedronGeometry(0.85, 0);
-    bushGeo.translate(0, 0.55, 0);
-    const bushMat = new THREE.MeshStandardMaterial({
-      color: biomeData.groundAccent || 0x35573c,
-      roughness: 0.9
-    });
+    if (biomeData.id === 'glacier') {
+      trunkGeo = new THREE.ConeGeometry(1.3, 6.8, 5);
+      trunkGeo.translate(0, 3.4, 0);
+      trunkMat = new THREE.MeshStandardMaterial({ color: 0x99d9f5, emissive: 0x2c6f91, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.15 });
+      canopyLowerGeo = new THREE.ConeGeometry(0.85, 4.6, 5);
+      canopyLowerGeo.translate(0.7, 2.3, 0.3);
+      canopyUpperGeo = new THREE.OctahedronGeometry(0.95, 0);
+      canopyUpperGeo.translate(0, 6.9, 0);
+      canopyMat = new THREE.MeshStandardMaterial({ color: 0xdff7ff, emissive: 0x52d1ff, emissiveIntensity: 0.45, roughness: 0.18 });
+      bushGeo = new THREE.DodecahedronGeometry(1.05, 0);
+      bushGeo.translate(0, 0.45, 0);
+      bushMat = new THREE.MeshStandardMaterial({ color: 0xcbe8f5, roughness: 0.72 });
+    } else if (biomeData.id === 'volcano') {
+      trunkGeo = new THREE.ConeGeometry(1.65, 7.2, 6);
+      trunkGeo.translate(0, 3.6, 0);
+      trunkMat = new THREE.MeshStandardMaterial({ color: 0x241d1f, roughness: 0.92 });
+      canopyLowerGeo = new THREE.ConeGeometry(1.05, 4.8, 5);
+      canopyLowerGeo.translate(-0.7, 2.4, 0.4);
+      canopyUpperGeo = new THREE.OctahedronGeometry(0.7, 0);
+      canopyUpperGeo.translate(0, 6.8, 0);
+      canopyMat = new THREE.MeshStandardMaterial({ color: 0x3b2220, emissive: 0xff4d1a, emissiveIntensity: 0.9, roughness: 0.5 });
+      bushGeo = new THREE.CylinderGeometry(0.55, 1.05, 1.2, 6);
+      bushGeo.translate(0, 0.6, 0);
+      bushMat = new THREE.MeshStandardMaterial({ color: 0x2c1b1a, emissive: 0xff5a1f, emissiveIntensity: 0.75, roughness: 0.75 });
+    } else if (biomeData.id === 'sunken_ruins') {
+      trunkGeo = new THREE.CylinderGeometry(0.65, 0.82, 6.2, 8);
+      trunkGeo.translate(0, 3.1, 0);
+      trunkMat = new THREE.MeshStandardMaterial({ color: 0x355c61, roughness: 0.84 });
+      canopyLowerGeo = new THREE.BoxGeometry(2.1, 0.65, 1.6);
+      canopyLowerGeo.translate(0, 6.3, 0);
+      canopyUpperGeo = new THREE.OctahedronGeometry(0.75, 0);
+      canopyUpperGeo.translate(0, 7.2, 0);
+      canopyMat = new THREE.MeshStandardMaterial({ color: 0x4fd1c5, emissive: 0x249e96, emissiveIntensity: 0.65, roughness: 0.35 });
+      bushGeo = new THREE.DodecahedronGeometry(0.95, 0);
+      bushGeo.translate(0, 0.6, 0);
+      bushMat = new THREE.MeshStandardMaterial({ color: 0x2c7873, emissive: 0x164a4c, emissiveIntensity: 0.4, roughness: 0.75 });
+    } else if (biomeData.id === 'storm_peaks') {
+      trunkGeo = new THREE.CylinderGeometry(0.35, 0.95, 7.6, 5);
+      trunkGeo.translate(0, 3.8, 0);
+      trunkMat = new THREE.MeshStandardMaterial({ color: 0x2c2f42, roughness: 0.85, metalness: 0.2 });
+      canopyLowerGeo = new THREE.TorusGeometry(0.9, 0.12, 5, 12);
+      canopyLowerGeo.rotateX(Math.PI * 0.5);
+      canopyLowerGeo.translate(0, 6.2, 0);
+      canopyUpperGeo = new THREE.OctahedronGeometry(0.85, 0);
+      canopyUpperGeo.translate(0, 8.2, 0);
+      canopyMat = new THREE.MeshStandardMaterial({ color: 0xe6d6ff, emissive: 0x9d73ff, emissiveIntensity: 1.1, roughness: 0.25 });
+      bushGeo = new THREE.ConeGeometry(0.9, 1.9, 5);
+      bushGeo.translate(0, 0.95, 0);
+      bushMat = new THREE.MeshStandardMaterial({ color: 0x41465e, roughness: 0.88 });
+    } else if (biomeData.id === 'void_citadel') {
+      trunkGeo = new THREE.BoxGeometry(1.1, 5.4, 1.1);
+      trunkGeo.translate(0, 4.6, 0);
+      trunkMat = new THREE.MeshStandardMaterial({ color: 0x1c1429, emissive: 0x3b1a59, emissiveIntensity: 0.45, roughness: 0.5, metalness: 0.35 });
+      canopyLowerGeo = new THREE.OctahedronGeometry(1.15, 0);
+      canopyLowerGeo.translate(0, 8.4, 0);
+      canopyUpperGeo = new THREE.TorusGeometry(1.35, 0.1, 5, 14);
+      canopyUpperGeo.rotateX(Math.PI * 0.35);
+      canopyUpperGeo.translate(0, 6.0, 0);
+      canopyMat = new THREE.MeshStandardMaterial({ color: 0xf0c4ff, emissive: 0xe056ff, emissiveIntensity: 1.2, roughness: 0.2 });
+      bushGeo = new THREE.OctahedronGeometry(0.75, 0);
+      bushGeo.translate(0, 1.2, 0);
+      bushMat = new THREE.MeshStandardMaterial({ color: 0x4f2a75, emissive: 0x8b3fd9, emissiveIntensity: 0.7, roughness: 0.4 });
+    } else {
+      trunkGeo = new THREE.CylinderGeometry(0.32, 0.55, 4.2, 6);
+      trunkGeo.translate(0, 2.1, 0);
+      trunkMat = new THREE.MeshStandardMaterial({
+        color: biomeData.trunkColor || 0x3d2c24,
+        roughness: 0.92
+      });
+      canopyLowerGeo = new THREE.ConeGeometry(2.35, 5.2, 7);
+      canopyLowerGeo.translate(0, 5.2, 0);
+      canopyUpperGeo = new THREE.ConeGeometry(1.75, 4.2, 7);
+      canopyUpperGeo.translate(0, 7.6, 0);
+      canopyMat = new THREE.MeshStandardMaterial({
+        color: biomeData.treeColor || 0x274d36,
+        roughness: 0.86
+      });
+      bushGeo = new THREE.DodecahedronGeometry(0.85, 0);
+      bushGeo.translate(0, 0.55, 0);
+      bushMat = new THREE.MeshStandardMaterial({
+        color: biomeData.groundAccent || 0x35573c,
+        roughness: 0.9
+      });
+    }
 
     this.treeTrunkInstanced = new THREE.InstancedMesh(trunkGeo, trunkMat, maxTrees);
     this.treeCanopyLowerInstanced = new THREE.InstancedMesh(canopyLowerGeo, canopyMat, maxTrees);

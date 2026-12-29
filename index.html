@@ -32,12 +32,13 @@
 
         <div class="menu-actions">
           <button type="button" id="btn-continue" class="btn-primary hidden">Continue Journey</button>
-          <button type="button" id="btn-new-game" class="btn-primary">Begin Trial</button>
+          <button type="button" id="btn-new-game" class="btn-primary">Begin Journey</button>
+          <button type="button" id="btn-menu-map" class="btn-secondary">Realm Map (6 Realms)</button>
           <button type="button" id="btn-menu-settings" class="btn-secondary">Settings</button>
         </div>
 
         <p id="menu-save-info" class="save-info"></p>
-        <p class="phase-tag">Phase 2 Build · 6 Wands, Runes, Combos & Alchemy</p>
+        <p class="phase-tag">Phase 3 Build · 6 Realms, 18 Levels & Alchemy</p>
       </div>
     </section>
 
@@ -47,6 +48,7 @@
 
       <div id="hud-top-center">
         <div id="level-banner" class="level-banner">Whispering Thicket · Clearing of Cinders</div>
+        <div id="objective-bar" class="objective-bar hidden"></div>
         <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
           <div class="boss-header">
             <span id="boss-name">Sylvaris</span>
@@ -142,6 +144,7 @@
           <button type="button" id="btn-restart" class="btn-secondary">Restart Trial</button>
           <button type="button" id="btn-pause-inventory" class="btn-secondary">Wands & Runes (I)</button>
           <button type="button" id="btn-pause-brewing" class="btn-secondary">Brewing Cauldron (B)</button>
+          <button type="button" id="btn-pause-map" class="btn-secondary">Realm Map (M)</button>
           <button type="button" id="btn-pause-settings" class="btn-secondary">Settings</button>
           <button type="button" id="btn-reset-save" class="btn-danger">Reset Saved Progress</button>
           <button type="button" id="btn-quit-menu" class="btn-secondary">Main Menu</button>
@@ -209,7 +212,9 @@
         <p id="end-subtitle" class="end-subtitle"></p>
         <div id="end-stats" class="end-stats"></div>
         <div class="modal-actions">
-          <button type="button" id="btn-end-retry" class="btn-primary">Play Again</button>
+          <button type="button" id="btn-end-next" class="btn-primary hidden">Next Stage</button>
+          <button type="button" id="btn-end-retry" class="btn-secondary">Replay Stage</button>
+          <button type="button" id="btn-end-map" class="btn-secondary">Realm Map</button>
           <button type="button" id="btn-end-menu" class="btn-secondary">Main Menu</button>
         </div>
       </div>
@@ -255,6 +260,23 @@
 
         <div class="modal-actions">
           <button type="button" id="btn-close-brewing" class="btn-primary">Close Cauldron</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Realm Map Modal (Phase 3) -->
+    <section id="realm-map-modal" class="screen-overlay hidden">
+      <div class="modal-panel xwide">
+        <div class="modal-top-bar">
+          <h2>Realm Map</h2>
+          <span id="map-progress-summary" class="essence-pill">Cleared: 0/18</span>
+        </div>
+
+        <div id="map-chapters-list" class="map-chapters-list"></div>
+
+        <div class="modal-actions row-actions">
+          <button type="button" id="btn-unlock-all-realms" class="btn-secondary">Unlock All Realms (Test)</button>
+          <button type="button" id="btn-close-map" class="btn-primary">Close</button>
         </div>
       </div>
     </section>

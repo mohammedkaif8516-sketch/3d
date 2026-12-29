@@ -10,12 +10,14 @@ export class UIManager {
       menuDifficulty: document.getElementById('menu-difficulty'),
       btnContinue: document.getElementById('btn-continue'),
       btnNewGame: document.getElementById('btn-new-game'),
+      btnMenuMap: document.getElementById('btn-menu-map'),
       btnMenuSettings: document.getElementById('btn-menu-settings'),
       menuSaveInfo: document.getElementById('menu-save-info'),
 
       hud: document.getElementById('hud'),
       fpsCounter: document.getElementById('fps-counter'),
       levelBanner: document.getElementById('level-banner'),
+      objectiveBar: document.getElementById('objective-bar'),
       bossBarWrap: document.getElementById('boss-bar-wrap'),
       bossName: document.getElementById('boss-name'),
       bossTitle: document.getElementById('boss-title'),
@@ -57,6 +59,7 @@ export class UIManager {
       btnRestart: document.getElementById('btn-restart'),
       btnPauseInventory: document.getElementById('btn-pause-inventory'),
       btnPauseBrewing: document.getElementById('btn-pause-brewing'),
+      btnPauseMap: document.getElementById('btn-pause-map'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnResetSave: document.getElementById('btn-reset-save'),
       btnQuitMenu: document.getElementById('btn-quit-menu'),
@@ -76,10 +79,13 @@ export class UIManager {
       endTitle: document.getElementById('end-title'),
       endSubtitle: document.getElementById('end-subtitle'),
       endStats: document.getElementById('end-stats'),
+      btnEndNext: document.getElementById('btn-end-next'),
       btnEndRetry: document.getElementById('btn-end-retry'),
+      btnEndMap: document.getElementById('btn-end-map'),
       btnEndMenu: document.getElementById('btn-end-menu'),
       inventoryModal: document.getElementById('inventory-modal'),
-      brewingModal: document.getElementById('brewing-modal')
+      brewingModal: document.getElementById('brewing-modal'),
+      realmMapModal: document.getElementById('realm-map-modal')
     };
 
     this.settingsReturnTarget = 'menu';
@@ -94,8 +100,9 @@ export class UIManager {
       });
     };
 
-    click(this.el.btnContinue, () => handlers.onStartRun());
+    click(this.el.btnContinue, () => handlers.onContinueRun());
     click(this.el.btnNewGame, () => handlers.onStartRun());
+    click(this.el.btnMenuMap, () => handlers.onOpenRealmMap());
     click(this.el.btnMenuSettings, () => this.openSettings('menu'));
     click(this.el.btnInventoryHud, () => handlers.onOpenInventory());
     click(this.el.btnBrewingHud, () => handlers.onOpenBrewing());
@@ -107,6 +114,7 @@ export class UIManager {
     click(this.el.btnRestart, () => handlers.onRestart());
     click(this.el.btnPauseInventory, () => handlers.onOpenInventory());
     click(this.el.btnPauseBrewing, () => handlers.onOpenBrewing());
+    click(this.el.btnPauseMap, () => handlers.onOpenRealmMap());
     click(this.el.btnPauseSettings, () => this.openSettings('pause'));
 
     this._onUsePotionSlot = handlers.onUsePotionSlot;
@@ -119,7 +127,9 @@ export class UIManager {
     });
 
     click(this.el.btnCloseSettings, () => this.closeSettings());
+    click(this.el.btnEndNext, () => handlers.onNextLevel());
     click(this.el.btnEndRetry, () => handlers.onRestart());
+    click(this.el.btnEndMap, () => handlers.onOpenRealmMap());
     click(this.el.btnEndMenu, () => handlers.onQuitToMenu());
 
     // Difficulty buttons (main menu + settings)
@@ -221,7 +231,8 @@ export class UIManager {
       this.el.settingsModal,
       this.el.endModal,
       this.el.inventoryModal,
-      this.el.brewingModal
+      this.el.brewingModal,
+      this.el.realmMapModal
     ];
     return overlays.some((node) => node && !node.classList.contains('hidden'));
   }
@@ -238,6 +249,7 @@ export class UIManager {
     this.el.endModal.classList.add('hidden');
     if (this.el.inventoryModal) this.el.inventoryModal.classList.add('hidden');
     if (this.el.brewingModal) this.el.brewingModal.classList.add('hidden');
+    if (this.el.realmMapModal) this.el.realmMapModal.classList.add('hidden');
     this.el.reticle.classList.add('hidden');
 
     const hasProg =
@@ -246,15 +258,14 @@ export class UIManager {
       saveState.player.essence > 0;
 
     this.el.btnContinue.classList.toggle('hidden', !hasProg);
-    this.el.btnNewGame.textContent = hasProg ? 'Replay Forest Trial' : 'Begin Trial';
+    this.el.btnNewGame.textContent = hasProg ? 'Start Chapter I' : 'Begin Journey';
 
-    const best = saveState.progress.bestTimes.forest_boss_1;
+    const completedCount = (saveState.progress.completedLevels || []).length;
+    const loreCount = (saveState.progress.loreFound || []).length;
     const presetLabel = (GRAPHICS_PRESETS[saveState.settings.graphicsPreset] || GRAPHICS_PRESETS.medium).label;
-    if (saveState.progress.victories > 0) {
+    if (hasProg) {
       this.el.menuSaveInfo.textContent =
-        `Shards: ${saveState.progress.shards.length}/6 · Essence: ${saveState.player.essence}` +
-        (best ? ` · Best Time: ${best}s` : '') +
-        ` · Graphics: ${presetLabel}`;
+        `Stages: ${completedCount}/18 · Shards: ${saveState.progress.shards.length}/6 · Lore: ${loreCount}/12 · Essence: ${saveState.player.essence} · Graphics: ${presetLabel}`;
     } else {
       this.el.menuSaveInfo.textContent = `Auto-selected Graphics Preset: ${presetLabel}`;
     }
@@ -269,6 +280,7 @@ export class UIManager {
     this.el.endModal.classList.add('hidden');
     if (this.el.inventoryModal) this.el.inventoryModal.classList.add('hidden');
     if (this.el.brewingModal) this.el.brewingModal.classList.add('hidden');
+    if (this.el.realmMapModal) this.el.realmMapModal.classList.add('hidden');
     this.el.hud.classList.remove('hidden');
   }
 
@@ -301,10 +313,12 @@ export class UIManager {
     this.el.levelBanner.textContent = `${levelData.subtitle} · ${levelData.name}`;
     if (dragon) {
       this.el.bossBarWrap.classList.remove('hidden');
+      if (this.el.objectiveBar) this.el.objectiveBar.classList.add('hidden');
       this.el.bossName.textContent = dragon.data.name;
       this.el.bossTitle.textContent = dragon.data.title;
     } else {
       this.el.bossBarWrap.classList.add('hidden');
+      if (this.el.objectiveBar) this.el.objectiveBar.classList.remove('hidden');
     }
   }
 
@@ -330,7 +344,7 @@ export class UIManager {
     });
   }
 
-  updateHud({ player, dragon, lockOnEnabled, fps, showFps, saveState, buffPills = [] }) {
+  updateHud({ player, dragon, lockOnEnabled, fps, showFps, saveState, buffPills = [], objectiveText = '', portalReady = false }) {
     if (showFps) {
       this.el.fpsCounter.classList.remove('hidden');
       this.el.fpsCounter.textContent = `${fps} FPS`;
@@ -409,7 +423,8 @@ export class UIManager {
       this.el.btnTouchLock.classList.toggle('active-lock', lockOnEnabled);
     }
 
-    // Dragon bar + burn status
+    const pills = buffPills.map((b) => `<span class="status-pill ${b.kind}">${b.text}</span>`);
+
     if (dragon) {
       const bPct = (dragon.hp / Math.max(1, dragon.maxHp)) * 100;
       this.el.bossHpFill.style.width = `${bPct}%`;
@@ -423,7 +438,6 @@ export class UIManager {
         this.el.bossWarning.classList.add('hidden');
       }
 
-      const pills = buffPills.map((b) => `<span class="status-pill ${b.kind}">${b.text}</span>`);
       if (dragon.burnTimer > 0) {
         pills.push(`<span class="status-pill">🔥 Burn (${dragon.burnTimer.toFixed(1)}s)</span>`);
       }
@@ -435,8 +449,11 @@ export class UIManager {
       if (dragon.rootTimer > 0) {
         pills.push(`<span class="status-pill root">🌿 Rooted (${dragon.rootTimer.toFixed(1)}s)</span>`);
       }
-      this.el.statusEffects.innerHTML = pills.join('');
+    } else if (this.el.objectiveBar && objectiveText) {
+      this.el.objectiveBar.textContent = objectiveText;
+      this.el.objectiveBar.classList.toggle('ready', Boolean(portalReady));
     }
+    this.el.statusEffects.innerHTML = pills.join('');
   }
 
   updateReticle(x, y, visible, locked) {
@@ -447,14 +464,35 @@ export class UIManager {
     this.el.reticle.style.top = `${y}px`;
   }
 
-  showEndScreen({ victory, runTime, damageDealt, hpRemaining, difficulty, rewardEssence }) {
+  showEndScreen({
+    victory,
+    runTime,
+    damageDealt,
+    hpRemaining,
+    difficulty,
+    rewardEssence,
+    levelName = '',
+    isBoss = true,
+    bossName = 'Guardian',
+    nextLevelName = ''
+  }) {
     this.el.endModal.classList.remove('hidden');
     this.el.reticle.classList.add('hidden');
 
-    this.el.endTitle.textContent = victory ? 'Verdant Shard Recovered' : 'Overwhelmed by Blight';
+    if (this.el.btnEndNext) {
+      const showNext = Boolean(victory && nextLevelName);
+      this.el.btnEndNext.classList.toggle('hidden', !showNext);
+      if (showNext) this.el.btnEndNext.textContent = `Next: ${nextLevelName}`;
+    }
+
+    this.el.endTitle.textContent = victory
+      ? (isBoss ? `${bossName} Cleansed` : `${levelName || 'Stage'} Cleared`)
+      : 'Fallen in the Realm';
     this.el.endSubtitle.textContent = victory
-      ? 'Sylvaris falls silent as the corruption lifts from the Whispering Thicket. Your progress has been saved.'
-      : 'Watch the purple ground telegraphs and press Space (or Dodge) right before impact.';
+      ? (isBoss
+          ? `The Elder Rune shard resonates as ${bossName} yields. Progress saved.`
+          : 'You crossed the Realm Portal and pushed deeper into the fractured realms. Progress saved.')
+      : 'Watch ground telegraphs and press Space (or Dodge) right before impact.';
 
     this.el.endStats.innerHTML = `
       <div class="stat-card"><span>Time</span><strong>${runTime.toFixed(1)}s</strong></div>

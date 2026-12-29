@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { BIOMES, DIFFICULTIES, LEVELS } from '../data/levels.js';
+import { BIOMES, CAMPAIGN_ORDER, DIFFICULTIES, LEVELS } from '../data/levels.js';
+import { ExplorationManager } from '../world/ExplorationManager.js';
 import { DRAGONS } from '../data/dragons.js';
 import { WANDS, WAND_ORDER } from '../data/wands.js';
 import { RUNES, RUNE_ORDER } from '../data/runes.js';
@@ -19,7 +20,7 @@ import { Dragon } from '../entities/Dragon.js';
 import { Projectile } from '../entities/Projectile.js';
 
 export class GameEngine {
-  constructor({ canvas, audio, saveManager, saveState, ui, inventoryUI, brewingUI }) {
+  constructor({ canvas, audio, saveManager, saveState, ui, inventoryUI, brewingUI, realmMapUI }) {
     this.canvas = canvas;
     this.audio = audio;
     this.saveManager = saveManager;
@@ -27,6 +28,7 @@ export class GameEngine {
     this.ui = ui;
     this.inventoryUI = inventoryUI;
     this.brewingUI = brewingUI;
+    this.realmMapUI = realmMapUI;
     this.runeSystem = new RuneSystem();
     this.potionSystem = new PotionSystem();
     this.activeDecoy = null;
@@ -52,13 +54,17 @@ export class GameEngine {
     this.input = new InputManager(canvas);
     this.particles = new ParticleSystem(this.scene, this.presetConfig);
     this.arena = new ArenaBuilder(this.scene);
+    this.exploration = new ExplorationManager(this.scene);
 
     this.player = new Player(this.scene, saveState.player.equippedWand);
     this.dragon = null;
     this.projectiles = [];
 
     this.mode = 'menu'; // menu | playing | paused | ended
-    this.currentLevel = LEVELS.forest_boss_1;
+    this.modalReturnMode = 'playing';
+    this.nextLevelId = null;
+    const savedLvl = saveState.progress && saveState.progress.currentLevelId;
+    this.currentLevel = LEVELS[savedLvl] || LEVELS.forest_exp_1;
     this.currentBiome = BIOMES[this.currentLevel.biomeId];
     this.difficulty = DIFFICULTIES[saveState.difficulty] || DIFFICULTIES.normal;
 
@@ -83,9 +89,10 @@ export class GameEngine {
       this.dragon.dispose();
       this.dragon = null;
     }
+    this.exploration.clear();
 
-    this.currentLevel = LEVELS[levelId] || LEVELS.forest_boss_1;
-    this.currentBiome = BIOMES[this.currentLevel.biomeId];
+    this.currentLevel = LEVELS[levelId] || LEVELS.forest_exp_1;
+    this.currentBiome = BIOMES[this.currentLevel.biomeId] || BIOMES.enchanted_forest;
     this.difficulty = DIFFICULTIES[this.saveState.difficulty] || DIFFICULTIES.normal;
 
     this.arena.build(this.currentLevel, this.currentBiome, this.presetConfig);
@@ -96,39 +103,67 @@ export class GameEngine {
     this._syncPlayerWand();
     this.player.reset(this.currentLevel.playerSpawn, this.difficulty);
 
-    const dragonData = DRAGONS[this.currentLevel.dragonId];
-    this.dragon = new Dragon(this.scene, dragonData, this.difficulty);
-    this.dragon.reset(this.currentLevel.dragonSpawn, this.difficulty);
+    if (this.currentLevel.type === 'boss' && this.currentLevel.dragonId && DRAGONS[this.currentLevel.dragonId]) {
+      const dragonData = DRAGONS[this.currentLevel.dragonId];
+      this.dragon = new Dragon(this.scene, dragonData, this.difficulty);
+      this.dragon.reset(this.currentLevel.dragonSpawn, this.difficulty);
+    } else {
+      this.exploration.loadLevel(this.currentLevel, this.currentBiome, this.difficulty, this.saveState);
+    }
 
     this.runTime = 0;
     this.damageDealtTotal = 0;
     this.lockOnEnabled = true;
 
-    this.cameraRig.snapTo(this.player.position, this.dragon.position);
+    const focusPos = this.dragon
+      ? this.dragon.position
+      : new THREE.Vector3(0, 1.5, -10);
+    this.cameraRig.snapTo(this.player.position, focusPos);
     this.ui.syncLevelHeader(this.currentLevel, this.dragon);
   }
 
-  startRun(levelId = 'forest_boss_1') {
+  startRun(levelId = 'forest_exp_1') {
+    const targetId = LEVELS[levelId] ? levelId : 'forest_exp_1';
     this.closeModals(false);
     this.audio.unlock();
     this.audio.startAmbient();
     this.saveState.hasStarted = true;
-    this.saveState.progress.currentLevelId = levelId;
+    this.saveState.progress.currentLevelId = targetId;
+    if (!this.saveState.progress.unlockedLevels.includes(targetId)) {
+      this.saveState.progress.unlockedLevels.push(targetId);
+    }
     this.saveManager.save(this.saveState);
 
-    this._loadLevel(levelId);
+    this._loadLevel(targetId);
     this.mode = 'playing';
     this.resumeGraceTimer = 0.5;
     this.input.setGameplayActive(true);
     this.input.updateTouchVisibility(this.saveState.settings.forceTouchControls);
     this.ui.showGameplayHud();
     const wName = this.player.wandData.name;
-    const dName = this.dragon ? this.dragon.data.name : 'Guardian';
-    const weak = this.dragon && this.dragon.data.weakness
-      ? this.dragon.data.weakness.charAt(0).toUpperCase() + this.dragon.data.weakness.slice(1)
-      : '';
-    this.ui.showToast(weak ? `${wName} ready · ${dName} is weak to ${weak}!` : `${wName} ready!`);
-    this.audio.playDragonRoar();
+    if (this.dragon) {
+      const dName = this.dragon.data.name;
+      const weak = this.dragon.data.weakness
+        ? this.dragon.data.weakness.charAt(0).toUpperCase() + this.dragon.data.weakness.slice(1)
+        : '';
+      this.ui.showToast(weak ? `${wName} ready · ${dName} is weak to ${weak}!` : `${wName} ready!`);
+      this.audio.playDragonRoar();
+    } else {
+      this.ui.showToast(`${this.currentBiome.name} · Clear Anchors & Sentinels to open the Portal!`);
+    }
+  }
+
+  continueRun() {
+    const savedId = this.saveState.progress && this.saveState.progress.currentLevelId;
+    this.startRun(LEVELS[savedId] ? savedId : 'forest_exp_1');
+  }
+
+  startNextLevel() {
+    if (this.nextLevelId && LEVELS[this.nextLevelId]) {
+      this.startRun(this.nextLevelId);
+    } else {
+      this.openRealmMap();
+    }
   }
 
   restartRun() {
@@ -170,15 +205,48 @@ export class GameEngine {
     if (this.brewingUI) this.brewingUI.open(this.saveState, this.potionSystem);
   }
 
+  openRealmMap() {
+    if (this.ui.isSettingsOpen()) return;
+    if (!this.modalOpen) {
+      this.modalReturnMode = this.mode;
+      this.modalReturnToPause = this.mode === 'paused';
+    }
+    if (this.inventoryUI) this.inventoryUI.close();
+    if (this.brewingUI) this.brewingUI.close();
+    this.modalOpen = 'map';
+    if (this.mode === 'playing') {
+      this.mode = 'paused';
+    }
+    this.input.setGameplayActive(false);
+    this.ui.hidePauseMenu();
+    this.ui.hideReticle();
+    if (this.realmMapUI) this.realmMapUI.open(this.saveState, this.currentLevel.id);
+  }
+
+  unlockAllRealms() {
+    this.saveState.progress.unlockedLevels = [...CAMPAIGN_ORDER];
+    this.saveManager.save(this.saveState);
+    this.audio.playPickup();
+    this.ui.showToast('All 6 Realms (18 Stages) unlocked!');
+    if (this.realmMapUI && this.realmMapUI.isOpen) {
+      this.realmMapUI.render(this.saveState, this.currentLevel.id);
+    }
+  }
+
   closeModals(allowResume = true) {
     if (this.inventoryUI) this.inventoryUI.close();
     if (this.brewingUI) this.brewingUI.close();
+    if (this.realmMapUI) this.realmMapUI.close();
     const hadModal = Boolean(this.modalOpen);
     const returnToPause = this.modalReturnToPause;
+    const prevMode = this.modalReturnMode;
     this.modalOpen = null;
     this.modalReturnToPause = false;
+    this.modalReturnMode = 'playing';
     if (hadModal && allowResume && this.mode === 'paused') {
-      if (returnToPause) {
+      if (prevMode === 'menu' || prevMode === 'ended') {
+        this.mode = prevMode;
+      } else if (returnToPause) {
         this.ui.showPauseMenu();
       } else {
         this.mode = 'playing';
@@ -357,6 +425,7 @@ export class GameEngine {
     this.difficulty = DIFFICULTIES[diffId];
     if (this.player) this.player.applyDifficulty(this.difficulty);
     if (this.dragon) this.dragon.applyDifficulty(this.difficulty);
+    if (this.exploration) this.exploration.applyDifficulty(this.difficulty);
     this.saveManager.save(this.saveState);
   }
 
@@ -435,6 +504,12 @@ export class GameEngine {
       return;
     }
 
+    if (actions.mapPressed && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
+      if (this.modalOpen === 'map') this.closeModals();
+      else this.openRealmMap();
+      return;
+    }
+
     // Always animate forest atmosphere and particles softly in menu
     this.arena.update(dt, this.elapsed);
     this.ambientTimer += dt;
@@ -495,9 +570,14 @@ export class GameEngine {
       }
     }
 
-    const lockTarget = this.lockOnEnabled && this.dragon && this.dragon.alive
-      ? this.dragon.position
-      : null;
+    let lockTarget = null;
+    if (this.lockOnEnabled) {
+      if (this.dragon && this.dragon.alive) {
+        lockTarget = this.dragon.position;
+      } else if (this.exploration.active) {
+        lockTarget = this.exploration.getNearestTargetPosition(this.player.position);
+      }
+    }
 
     const useTouchAim = this.input.isTouchDevice || this.saveState.settings.forceTouchControls;
     const aimPoint = this.cameraRig.getAimPoint(
@@ -598,6 +678,17 @@ export class GameEngine {
       if (!this.dragon.alive && this.mode === 'playing') {
         this._finishRun(true);
       }
+    } else if (this.exploration.active && this.resumeGraceTimer <= 0) {
+      const decoyPos = this.activeDecoy ? this.activeDecoy.position : null;
+      this.exploration.update(
+        dt,
+        this.player,
+        this.currentLevel.arenaRadius,
+        this.arena.getPillars(),
+        this.particles,
+        this._getExplorationCallbacks(),
+        decoyPos
+      );
     }
 
     this.particles.update(dt);
@@ -619,15 +710,24 @@ export class GameEngine {
       fps: this.renderer.getFps(),
       showFps: this.saveState.settings.showFps,
       saveState: this.saveState,
-      buffPills: this.potionSystem.getActiveBuffPills(this.player)
+      buffPills: this.potionSystem.getActiveBuffPills(this.player),
+      objectiveText: this.exploration.getObjectiveText(),
+      portalReady: this.exploration.isPortalReady()
     });
   }
 
   _handleCast(isSpecial, aimPoint) {
     const previewSpell = isSpecial ? this.player.getSpecialSpell() : this.player.getPrimarySpell();
     if (isSpecial && previewSpell && previewSpell.type === 'chain_lightning' && this.player.specialCooldown <= 0) {
-      if (!this.dragon || !this.dragon.alive) return;
-      if (this.player.position.distanceTo(this.dragon.position) > previewSpell.range + this.dragon.bodyRadius) {
+      const hasDragon = Boolean(this.dragon && this.dragon.alive);
+      const nearExp = !hasDragon && this.exploration.active
+        ? this.exploration.getNearestTarget(this.player.position, previewSpell.range + 1.5)
+        : null;
+      if (!hasDragon && !nearExp) {
+        this.ui.showToast('Move closer to a target to cast Tempest Chain!');
+        return;
+      }
+      if (hasDragon && this.player.position.distanceTo(this.dragon.position) > previewSpell.range + this.dragon.bodyRadius) {
         this.ui.showToast('Move closer to cast Tempest Chain!');
         return;
       }
@@ -672,17 +772,19 @@ export class GameEngine {
         if (d <= radius + this.dragon.bodyRadius) {
           this._applySpellHitToDragon(spell, spell.damage * cast.damageMult, cast.isCrit, rm, true);
         }
+      } else if (this.exploration.active) {
+        this._applySpellAoEToExploration(spell, this.player.position, radius, spell.damage * cast.damageMult, cast.isCrit, rm, true);
       }
       this.cameraRig.addShake(0.28, 0.22);
       return;
     }
 
     if (spell.type === 'chain_lightning') {
+      const chainRadius = spell.aoeRadius * (rm ? rm.aoeMult : 1.0);
       if (this.dragon && this.dragon.alive) {
         const dCenter = this.dragon.getHitCenter();
         this._spawnTempMesh(createLightningBoltMesh(origin, dCenter, spell.color), 0.28);
         let totalDmg = spell.damage;
-        const chainRadius = spell.aoeRadius * (rm ? rm.aoeMult : 1.0);
         const pillars = this.arena.getPillars();
         let chains = 0;
         for (const p of pillars) {
@@ -696,6 +798,24 @@ export class GameEngine {
         }
         this._applySpellHitToDragon(spell, totalDmg * cast.damageMult, cast.isCrit, rm, true);
         this.cameraRig.addShake(0.32, 0.22);
+      } else if (this.exploration.active) {
+        const primaryTarget = this.exploration.getNearestTarget(this.player.position, spell.range + 1.5);
+        if (primaryTarget) {
+          const tCenter = new THREE.Vector3(primaryTarget.position.x, 1.8, primaryTarget.position.z);
+          this._spawnTempMesh(createLightningBoltMesh(origin, tCenter, spell.color), 0.28);
+          this._applySpellToExplorationTarget(primaryTarget, spell, spell.damage * cast.damageMult, cast.isCrit, rm, true);
+          let jumps = 0;
+          for (const other of this.exploration.getAliveTargets()) {
+            if (other === primaryTarget || jumps >= 2) continue;
+            const oPos = new THREE.Vector3(other.position.x, 1.8, other.position.z);
+            if (oPos.distanceTo(tCenter) <= chainRadius) {
+              jumps++;
+              this._spawnTempMesh(createLightningBoltMesh(tCenter, oPos, 0xffffff), 0.28);
+              this._applySpellToExplorationTarget(other, spell, spell.damage * 0.85 * cast.damageMult, false, rm, true);
+            }
+          }
+          this.cameraRig.addShake(0.28, 0.2);
+        }
       }
       return;
     }
@@ -713,6 +833,8 @@ export class GameEngine {
       ) {
         this._applySpellHitToDragon(spell, spell.damage * cast.damageMult, cast.isCrit, rm, true);
         this.ui.showToast(`${this.dragon.data.name} rooted by Verdant Sanctuary!`);
+      } else if (this.exploration.active) {
+        this._applySpellAoEToExploration(spell, this.player.position, spell.range * 0.65, spell.damage * cast.damageMult, cast.isCrit, rm, true);
       }
       return;
     }
@@ -931,7 +1053,10 @@ export class GameEngine {
       this.activeDecoy.mesh.rotation.y += dt * 3;
       const hitByDragon = this.dragon && this.dragon.alive &&
         this.dragon.position.distanceTo(this.activeDecoy.position) <= this.dragon.bodyRadius + 1.4;
-      if (this.activeDecoy.timer <= 0 || hitByDragon) {
+      const nearExp = !this.dragon && this.exploration.active
+        ? this.exploration.getNearestTarget(this.activeDecoy.position, 2.2)
+        : null;
+      if (this.activeDecoy.timer <= 0 || hitByDragon || nearExp) {
         const dPos = this.activeDecoy.position.clone();
         this.particles.spawnBurst(new THREE.Vector3(dPos.x, 1.2, dPos.z), {
           count: 32, color: 0x8b5cf6, secondaryColor: 0x22d3ee, speed: 7.5, upward: 3.5, life: 0.55
@@ -940,6 +1065,8 @@ export class GameEngine {
           if (this.dragon.position.distanceTo(dPos) <= this.activeDecoy.aoeRadius + this.dragon.bodyRadius) {
             this._applySpellHitToDragon(SPELLS.mirage_step, this.activeDecoy.damage, Boolean(this.activeDecoy.isCrit), this.player.runeMods, true);
           }
+        } else if (this.exploration.active) {
+          this._applySpellAoEToExploration(SPELLS.mirage_step, dPos, this.activeDecoy.aoeRadius, this.activeDecoy.damage, Boolean(this.activeDecoy.isCrit), this.player.runeMods, true);
         }
         this._disposeObject3D(this.activeDecoy.mesh);
         this.activeDecoy = null;
@@ -960,21 +1087,147 @@ export class GameEngine {
     }
   }
 
+  _getExplorationCallbacks() {
+    return {
+      onBurnTick: (dealt) => {
+        this.damageDealtTotal += dealt;
+      },
+      onAnchorDestroyed: () => {
+        this.saveState.player.essence += 15;
+        this.saveManager.save(this.saveState);
+        this.audio.playImpact(true, true);
+        this.cameraRig.addShake(0.28, 0.2);
+        this.ui.showToast('✦ Rune Anchor shattered (+15 Essence)');
+      },
+      onSentinelDefeated: () => {
+        this.saveState.player.essence += 12;
+        this.saveManager.save(this.saveState);
+        this.audio.playImpact(true, false);
+      },
+      onPortalUnlocked: () => {
+        this.audio.playPickup();
+        this.ui.showToast('✦ Realm Portal unlocked! Step inside to advance.');
+      },
+      onCollectLore: (loreId, essenceReward) => {
+        if (!this.saveState.progress.loreFound.includes(loreId)) {
+          this.saveState.progress.loreFound.push(loreId);
+        }
+        this.saveState.player.essence += essenceReward;
+        this.saveManager.save(this.saveState);
+        this.audio.playPickup();
+        this.ui.showToast(`✦ Lore Tablet discovered (+${essenceReward} Essence)`);
+      },
+      onEnterPortal: () => {
+        if (this.mode === 'playing') {
+          this._finishRun(true);
+        }
+      },
+      onHitPlayer: (damage, attacker) => {
+        const hitRes = this.player.takeDamage(damage);
+        if (hitRes && hitRes.hit) {
+          if (hitRes.reflected) {
+            const refTarget = (attacker && attacker.alive) ? attacker : this.exploration.getNearestTarget(this.player.position);
+            if (refTarget) {
+              this.audio.playReflect();
+              const origin = this.player.getWandTipPosition();
+              const targetCenter = new THREE.Vector3(refTarget.position.x, 1.75, refTarget.position.z);
+              const dir = targetCenter.sub(origin).normalize();
+              this.projectiles.push(
+                new Projectile(this.scene, SPELLS.sunlance, origin, dir, hitRes.reflectDamage / SPELLS.sunlance.damage, {
+                  speedMult: 1.35,
+                  runeMods: this.player.runeMods
+                })
+              );
+              this.ui.showToast('✦ Aegis Prism reflected the bolt!');
+            }
+          }
+          if (hitRes.hpDamaged) {
+            this.audio.playPlayerHit();
+            this.cameraRig.addShake(0.38, 0.22);
+            this.particles.spawnBurst(
+              new THREE.Vector3(this.player.position.x, 1.2, this.player.position.z),
+              { count: 12, color: 0xff4d6d, speed: 4.5, upward: 2.2, life: 0.38 }
+            );
+          }
+          if (!this.player.alive) {
+            this._finishRun(false);
+          }
+        }
+      }
+    };
+  }
+
+  _collectSpellEffects(spell, rm) {
+    const effects = [];
+    if (spell.statusEffect) {
+      const cloned = { ...spell.statusEffect };
+      if (cloned.type === 'burn' && rm && rm.burnDurationMult) cloned.duration *= rm.burnDurationMult;
+      effects.push(cloned);
+    }
+    if (rm && rm.bonusBurnDps > 0) {
+      effects.push({ type: 'burn', dps: rm.bonusBurnDps, duration: 3.0 * (rm.burnDurationMult || 1) });
+    }
+    if (rm && rm.chillOnHit) {
+      effects.push({ type: 'slow', factor: 0.75, duration: 2.6 });
+    }
+    return effects;
+  }
+
+  _applySpellToExplorationTarget(target, spell, rawDamage, isCrit, rm, isSpecial) {
+    const effects = this._collectSpellEffects(spell, rm);
+    const res = this.exploration.damageTarget(target, rawDamage, effects, this.particles, this._getExplorationCallbacks());
+    this.damageDealtTotal += res.dealt;
+    if (rm && rm.manaOnHit > 0) {
+      this.player.mana = Math.min(this.player.maxMana, this.player.mana + rm.manaOnHit);
+    }
+    const combo = rm && rm.combo;
+    if (combo && isCrit) {
+      if (combo.effect === 'crit_heal') this.player.heal(combo.healOnCrit);
+      if (combo.effect === 'crit_cd_trim') {
+        this.player.specialCooldown = Math.max(0, this.player.specialCooldown - combo.cdTrimOnCrit);
+      }
+    }
+    this.audio.playImpact(isSpecial || isCrit, res.killed);
+  }
+
+  _applySpellAoEToExploration(spell, centerPos, radius, rawDamage, isCrit, rm, isSpecial) {
+    const effects = this._collectSpellEffects(spell, rm);
+    const res = this.exploration.damageInRadius(centerPos, radius, rawDamage, effects, this.particles, this._getExplorationCallbacks());
+    this.damageDealtTotal += res.totalDealt;
+    if (res.hits > 0 && rm && rm.manaOnHit > 0) {
+      this.player.mana = Math.min(this.player.maxMana, this.player.mana + rm.manaOnHit * res.hits);
+    }
+    if (res.hits > 0) this.audio.playImpact(isSpecial || isCrit, false);
+  }
+
   _updateProjectiles(dt) {
     const pillars = this.arena.getPillars();
     const dragonCenter = this.dragon && this.dragon.alive ? this.dragon.getHitCenter() : null;
+    const expHomingTarget = !dragonCenter && this.exploration.active
+      ? this.exploration.getNearestTarget(this.player.position)
+      : null;
+    const homingCenter = dragonCenter || (expHomingTarget
+      ? new THREE.Vector3(expHomingTarget.position.x, 1.75, expHomingTarget.position.z)
+      : null);
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      p.update(dt, this.particles, dragonCenter);
+      p.update(dt, this.particles, homingCenter);
 
       let hitDragon = false;
+      let hitExpTarget = null;
       let hitPillar = false;
 
       if (p.alive && dragonCenter) {
         const hitDist = this.dragon.bodyRadius + p.radius + 0.35;
         if (p.position.distanceToSquared(dragonCenter) <= hitDist * hitDist) {
           hitDragon = true;
+          p.alive = false;
+        }
+      } else if (p.alive && this.exploration.active) {
+        const found = this.exploration.findProjectileHit(p.position, p.radius);
+        if (found) {
+          hitExpTarget = found;
           p.alive = false;
         }
       }
@@ -1005,6 +1258,12 @@ export class GameEngine {
 
         if (hitDragon && this.dragon && this.dragon.alive) {
           this._applySpellHitToDragon(p.spell, p.damage, p.isCrit, p.extra.runeMods, isSpecial);
+        } else if (this.exploration.active && (hitExpTarget || isSpecial)) {
+          if (isSpecial) {
+            this._applySpellAoEToExploration(p.spell, hitPos, p.aoeRadius, p.damage, p.isCrit, p.extra.runeMods, true);
+          } else if (hitExpTarget) {
+            this._applySpellToExplorationTarget(hitExpTarget, p.spell, p.damage, p.isCrit, p.extra.runeMods, false);
+          }
         } else if (hitPillar) {
           this.audio.playImpact(false, false);
         }
@@ -1041,9 +1300,13 @@ export class GameEngine {
     this.mode = 'ended';
     this.input.setGameplayActive(false);
 
+    this.nextLevelId = null;
     if (victory) {
       this.audio.playVictory();
-      this.particles.spawnBurst(this.dragon.getHitCenter(), {
+      const burstOrigin = this.dragon
+        ? this.dragon.getHitCenter()
+        : new THREE.Vector3(this.player.position.x, 1.8, this.player.position.z);
+      this.particles.spawnBurst(burstOrigin, {
         count: 55,
         color: 0xf0be63,
         secondaryColor: 0xb784ff,
@@ -1053,22 +1316,48 @@ export class GameEngine {
       });
 
       this.saveState.progress.victories += 1;
-      this.saveState.player.essence += this.currentLevel.rewardEssence;
+      this.saveState.player.essence += this.currentLevel.rewardEssence || 100;
       if (!this.saveState.progress.completedLevels.includes(this.currentLevel.id)) {
         this.saveState.progress.completedLevels.push(this.currentLevel.id);
       }
+
+      // Unlock next campaign level sequentially
+      const curIdx = CAMPAIGN_ORDER.indexOf(this.currentLevel.id);
+      if (curIdx >= 0 && curIdx + 1 < CAMPAIGN_ORDER.length) {
+        this.nextLevelId = CAMPAIGN_ORDER[curIdx + 1];
+        if (!this.saveState.progress.unlockedLevels.includes(this.nextLevelId)) {
+          this.saveState.progress.unlockedLevels.push(this.nextLevelId);
+        }
+        this.saveState.progress.currentLevelId = this.nextLevelId;
+      }
+
       if (
         this.currentLevel.unlocksShard &&
         !this.saveState.progress.shards.includes(this.currentLevel.unlocksShard)
       ) {
         this.saveState.progress.shards.push(this.currentLevel.unlocksShard);
       }
-      // Reward next locked rune on victory
-      const nextRune = RUNE_ORDER.find((r) => !this.saveState.player.unlockedRunes.includes(r));
-      if (nextRune) {
-        this.saveState.player.unlockedRunes.push(nextRune);
-        this.ui.showToast('Unlocked ' + RUNES[nextRune].name + '!');
+
+      // Auto-unlock chapter wand reward on boss clear
+      if (
+        this.currentLevel.unlocksWand &&
+        WANDS[this.currentLevel.unlocksWand] &&
+        !this.saveState.player.unlockedWands.includes(this.currentLevel.unlocksWand)
+      ) {
+        this.saveState.player.unlockedWands.push(this.currentLevel.unlocksWand);
+        this.saveState.player.wandLevels[this.currentLevel.unlocksWand] = 1;
+        this.ui.showToast('✦ Unlocked Wand: ' + WANDS[this.currentLevel.unlocksWand].name + '!');
       }
+
+      // Reward next locked rune on boss victories
+      if (this.currentLevel.type === 'boss') {
+        const nextRune = RUNE_ORDER.find((r) => !this.saveState.player.unlockedRunes.includes(r));
+        if (nextRune) {
+          this.saveState.player.unlockedRunes.push(nextRune);
+          this.ui.showToast('Unlocked ' + RUNES[nextRune].name + '!');
+        }
+      }
+
       const prevBest = this.saveState.progress.bestTimes[this.currentLevel.id];
       if (!prevBest || this.runTime < prevBest) {
         this.saveState.progress.bestTimes[this.currentLevel.id] = Number(this.runTime.toFixed(1));
@@ -1078,13 +1367,18 @@ export class GameEngine {
       this.audio.playDefeat();
     }
 
+    const nextLvl = this.nextLevelId ? LEVELS[this.nextLevelId] : null;
     this.ui.showEndScreen({
       victory,
       runTime: this.runTime,
       damageDealt: this.damageDealtTotal,
       hpRemaining: Math.round(this.player.hp),
       difficulty: this.difficulty.label,
-      rewardEssence: victory ? this.currentLevel.rewardEssence : 0
+      rewardEssence: victory ? (this.currentLevel.rewardEssence || 100) : 0,
+      levelName: this.currentLevel.name,
+      isBoss: this.currentLevel.type === 'boss',
+      bossName: this.dragon ? this.dragon.data.name : 'Guardian',
+      nextLevelName: nextLvl ? nextLvl.name : ''
     });
   }
 
