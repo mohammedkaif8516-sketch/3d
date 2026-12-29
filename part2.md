@@ -1,1964 +1,2532 @@
-## Phase 1 Files (Part 2 of 3: Core Engine, Audio, Input, Camera, Particles & Procedural Assets)
+## Phase 1 Files (Part 3 of 3: Arena, Entities, Game Engine, UI, Phase 2–3 Placeholders & Entry Point)
 
-### `src/engine/GraphicsSettings.js`
-
-```javascript
-export const GRAPHICS_PRESETS = {
-  low: {
-    id: 'low',
-    label: 'Low',
-    description: 'Best for phones & integrated GPUs · 0.75x scale, no shadows or bloom, reduced foliage & particles.',
-    resolutionScale: 0.75,
-    maxDpr: 1.0,
-    shadows: false,
-    shadowMapSize: 512,
-    particlesMax: 160,
-    particleScale: 0.45,
-    bloom: false,
-    bloomStrength: 0,
-    bloomThreshold: 0.9,
-    bloomRadius: 0.2,
-    drawDistance: 95,
-    fogNear: 28,
-    fogFar: 82,
-    vegetationDensity: 0.35
-  },
-  medium: {
-    id: 'medium',
-    label: 'Medium',
-    description: 'Balanced 60 FPS for laptops · 1.0x scale, soft shadows, moderate particles, subtle bloom.',
-    resolutionScale: 1.0,
-    maxDpr: 1.5,
-    shadows: true,
-    shadowMapSize: 1024,
-    particlesMax: 360,
-    particleScale: 0.8,
-    bloom: true,
-    bloomStrength: 0.28,
-    bloomThreshold: 0.82,
-    bloomRadius: 0.35,
-    drawDistance: 140,
-    fogNear: 40,
-    fogFar: 120,
-    vegetationDensity: 0.72
-  },
-  high: {
-    id: 'high',
-    label: 'High',
-    description: 'Full visual fidelity · Native sharpness, crisp 2048px shadows, dense forest & full spell bloom.',
-    resolutionScale: 1.0,
-    maxDpr: 2.0,
-    shadows: true,
-    shadowMapSize: 2048,
-    particlesMax: 650,
-    particleScale: 1.0,
-    bloom: true,
-    bloomStrength: 0.4,
-    bloomThreshold: 0.76,
-    bloomRadius: 0.48,
-    drawDistance: 190,
-    fogNear: 52,
-    fogFar: 165,
-    vegetationDensity: 1.0
-  }
-};
-
-export function getPresetConfig(presetId) {
-  return GRAPHICS_PRESETS[presetId] || GRAPHICS_PRESETS.medium;
-}
-
-export function detectDefaultPreset() {
-  const isTouch =
-    typeof window !== 'undefined' &&
-    ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
-  const smallScreen =
-    typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 720;
-  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
-  const memory = typeof navigator !== 'undefined' ? navigator.deviceMemory || 4 : 4;
-
-  let isSoftwareOrWeakGpu = false;
-  try {
-    const testCanvas = document.createElement('canvas');
-    const gl = testCanvas.getContext('webgl2') || testCanvas.getContext('webgl');
-    if (gl) {
-      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      if (dbg) {
-        const rendererStr = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '').toLowerCase();
-        if (
-          rendererStr.includes('swiftshader') ||
-          rendererStr.includes('llvmpipe') ||
-          rendererStr.includes('software') ||
-          rendererStr.includes('mali-4') ||
-          rendererStr.includes('adreno 3') ||
-          rendererStr.includes('adreno 4')
-        ) {
-          isSoftwareOrWeakGpu = true;
-        }
-      }
-      const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096;
-      if (maxTex <= 2048) {
-        isSoftwareOrWeakGpu = true;
-      }
-    }
-  } catch {
-    // Ignore probe errors and fall back to hardware heuristics
-  }
-
-  if (isSoftwareOrWeakGpu || (isTouch && smallScreen) || memory <= 4 || cores <= 4) {
-    return 'low';
-  }
-  if (!isTouch && cores >= 8 && memory >= 8 && window.innerWidth >= 1200) {
-    return 'high';
-  }
-  return 'medium';
-}
-
-```
-
-### `src/engine/SaveManager.js`
-
-```javascript
-import { detectDefaultPreset } from './GraphicsSettings.js';
-
-const STORAGE_KEY = 'runewing_save_v1';
-const SAVE_VERSION = 1;
-
-export class SaveManager {
-  constructor() {
-    this.storageAvailable = this._checkStorage();
-  }
-
-  _checkStorage() {
-    try {
-      const testKey = '__runewing_test__';
-      window.localStorage.setItem(testKey, '1');
-      window.localStorage.removeItem(testKey);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  createDefaultState(presetOverride = null) {
-    const preset = presetOverride || detectDefaultPreset();
-    return {
-      version: SAVE_VERSION,
-      hasStarted: false,
-      difficulty: 'normal',
-      settings: {
-        graphicsPreset: preset,
-        volume: 0.7,
-        screenShake: true,
-        showFps: false,
-        forceTouchControls: false
-      },
-      player: {
-        unlockedWands: ['embertwig'],
-        equippedWand: 'embertwig',
-        wandLevels: { embertwig: 1 },
-        essence: 0,
-        unlockedRunes: [],
-        socketedRunes: { embertwig: [null, null] },
-        ingredients: {},
-        potions: {}
-      },
-      progress: {
-        currentLevelId: 'forest_boss_1',
-        completedLevels: [],
-        shards: [],
-        loreFound: [],
-        victories: 0,
-        bestTimes: {},
-        ending: null
-      },
-      updatedAt: Date.now()
-    };
-  }
-
-  load() {
-    const fallback = this.createDefaultState();
-    if (!this.storageAvailable) return fallback;
-
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        this.save(fallback);
-        return fallback;
-      }
-      const parsed = JSON.parse(raw);
-      return this._mergeWithDefaults(fallback, parsed);
-    } catch {
-      return fallback;
-    }
-  }
-
-  _mergeWithDefaults(defaults, saved) {
-    if (!saved || typeof saved !== 'object') return defaults;
-    return {
-      ...defaults,
-      ...saved,
-      version: SAVE_VERSION,
-      settings: {
-        ...defaults.settings,
-        ...(saved.settings || {})
-      },
-      player: {
-        ...defaults.player,
-        ...(saved.player || {}),
-        wandLevels: {
-          ...defaults.player.wandLevels,
-          ...((saved.player && saved.player.wandLevels) || {})
-        },
-        socketedRunes: {
-          ...defaults.player.socketedRunes,
-          ...((saved.player && saved.player.socketedRunes) || {})
-        }
-      },
-      progress: {
-        ...defaults.progress,
-        ...(saved.progress || {}),
-        bestTimes: {
-          ...defaults.progress.bestTimes,
-          ...((saved.progress && saved.progress.bestTimes) || {})
-        }
-      }
-    };
-  }
-
-  save(state) {
-    if (!this.storageAvailable) return false;
-    try {
-      const payload = {
-        ...state,
-        version: SAVE_VERSION,
-        updatedAt: Date.now()
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  reset(preserveSettings = true, currentState = null) {
-    const preset = preserveSettings && currentState ? currentState.settings.graphicsPreset : null;
-    const fresh = this.createDefaultState(preset);
-    if (preserveSettings && currentState && currentState.settings) {
-      fresh.settings = { ...fresh.settings, ...currentState.settings };
-    }
-    if (this.storageAvailable) {
-      try {
-        window.localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // Ignore removal errors
-      }
-    }
-    this.save(fresh);
-    return fresh;
-  }
-
-  hasProgress(state) {
-    if (!state) return false;
-    return Boolean(
-      state.hasStarted ||
-      (state.progress && state.progress.victories > 0) ||
-      (state.player && state.player.essence > 0)
-    );
-  }
-}
-
-```
-
-### `src/audio/AudioEngine.js`
-
-```javascript
-export class AudioEngine {
-  constructor() {
-    this.ctx = null;
-    this.masterGain = null;
-    this.noiseBuffer = null;
-    this.volume = 0.7;
-    this.ambientNodes = null;
-  }
-
-  unlock() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.volume;
-      this.masterGain.connect(this.ctx.destination);
-      this.noiseBuffer = this._createNoiseBuffer(1.5);
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-  }
-
-  setVolume(val) {
-    this.volume = Math.max(0, Math.min(1, val));
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
-    }
-  }
-
-  _createNoiseBuffer(seconds) {
-    const sampleRate = this.ctx.sampleRate;
-    const length = Math.floor(sampleRate * seconds);
-    const buffer = this.ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    return buffer;
-  }
-
-  _ensureReady() {
-    if (!this.ctx || !this.masterGain) return false;
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.volume > 0.001;
-  }
-
-  playUiClick() {
-    this.unlock();
-    if (!this._ensureReady()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(760, now + 0.055);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.075);
-  }
-
-  playCast(element = 'fire', isSpecial = false) {
-    this.unlock();
-    if (!this._ensureReady()) return;
-    const now = this.ctx.currentTime;
-
-    // Harmonic spell core
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = isSpecial ? 'sawtooth' : 'triangle';
-
-    const baseFreq = element === 'fire' ? (isSpecial ? 240 : 410) : 480;
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(isSpecial ? 95 : 190, now + (isSpecial ? 0.34 : 0.16));
-
-    gain.gain.setValueAtTime(isSpecial ? 0.22 : 0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isSpecial ? 0.36 : 0.17));
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(isSpecial ? 1900 : 2400, now);
-    filter.frequency.exponentialRampToValueAtTime(420, now + (isSpecial ? 0.34 : 0.15));
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + (isSpecial ? 0.38 : 0.18));
-
-    // Whoosh noise burst
-    if (this.noiseBuffer) {
-      const noise = this.ctx.createBufferSource();
-      noise.buffer = this.noiseBuffer;
-      const nFilter = this.ctx.createBiquadFilter();
-      nFilter.type = 'bandpass';
-      nFilter.frequency.setValueAtTime(isSpecial ? 900 : 1400, now);
-      nFilter.Q.value = 1.4;
-      const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(isSpecial ? 0.18 : 0.09, now);
-      nGain.gain.exponentialRampToValueAtTime(0.001, now + (isSpecial ? 0.32 : 0.14));
-
-      noise.connect(nFilter);
-      nFilter.connect(nGain);
-      nGain.connect(this.masterGain);
-      noise.start(now);
-      noise.stop(now + (isSpecial ? 0.35 : 0.16));
-    }
-  }
-
-  playImpact(isSpecial = false, isWeakness = false) {
-    if (!this._ensureReady()) return;
-    const now = this.ctx.currentTime;
-
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isSpecial ? 170 : 210, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + (isSpecial ? 0.28 : 0.14));
-
-    gain.gain.setValueAtTime(isSpecial ? 0.28 : 0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isSpecial ? 0.3 : 0.15));
-
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + (isSpecial ? 0.32 : 0.16));
-
-    if (isWeakness) {
-      const chime = this.ctx.createOscillator();
-      const cGain = this.ctx.createGain();
-      chime.type = 'triangle';
-      chime.frequency.setValueAtTime(660, now);
-      chime.frequency.exponentialRampToValueAtTime(990, now + 0.12);
-      cGain.gain.setValueAtTime(0.08, now);
-      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-      chime.connect(cGain);
-      cGain.connect(this.masterGain);
-      chime.start(now);
-      chime.stop(now + 0.15);
-    }
-  }
-
-  playDodge() {
-    this.unlock();
-    if (!this._ensureReady() || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime;
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(520, now);
-    filter.frequency.exponentialRampToValueAtTime(1650, now + 0.14);
-    filter.Q.value = 1.6;
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.14, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    noise.start(now);
-    noise.stop(now + 0.2);
-  }
-
-  playPlayerHit() {
-    if (!this._ensureReady()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.exponentialRampToValueAtTime(52, now + 0.22);
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 600;
-
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.26);
-  }
-
-  playDragonTelegraph() {
-    if (!this._ensureReady()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(190, now);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.35);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.13, now + 0.12);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.42);
-  }
-
-  playDragonRoar() {
-    if (!this._ensureReady()) return;
-    const now = this.ctx.currentTime;
-
-    const osc = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    const filter = this.ctx.createBiquadFilter();
-
-    osc.type = 'sawtooth';
-    osc2.type = 'triangle';
-    osc.frequency.setValueAtTime(118, now);
-    osc.frequency.exponentialRampToValueAtTime(64, now + 0.8);
-    osc2.frequency.setValueAtTime(175, now);
-    osc2.frequency.exponentialRampToValueAtTime(88, now + 0.8);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(950, now);
-    filter.frequency.exponentialRampToValueAtTime(280, now + 0.82);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.24, now + 0.1);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.88);
-
-    osc.connect(filter);
-    osc2.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-
-    osc.start(now);
-    osc2.start(now);
-    osc.stop(now + 0.9);
-    osc2.stop(now + 0.9);
-  }
-
-  playDragonAttack(type = 'cone') {
-    if (!this._ensureReady() || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime;
-    const duration = type === 'cone' ? 0.55 : 0.32;
-
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(type === 'meteors' ? 750 : 1200, now);
-    filter.frequency.exponentialRampToValueAtTime(180, now + duration);
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    noise.start(now);
-    noise.stop(now + duration + 0.04);
-  }
-
-  playPhaseShift() {
-    this.playDragonRoar();
-  }
-
-  playVictory() {
-    if (!this._ensureReady()) return;
-    const notes = [392.0, 493.88, 587.33, 783.99];
-    const now = this.ctx.currentTime;
-    notes.forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      const t = now + idx * 0.11;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.14, t + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.58);
-    });
-  }
-
-  playDefeat() {
-    if (!this._ensureReady()) return;
-    const notes = [329.63, 293.66, 246.94, 196.0];
-    const now = this.ctx.currentTime;
-    notes.forEach((freq, idx) => {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      const t = now + idx * 0.14;
-      osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.13, t + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.48);
-    });
-  }
-
-  startAmbient() {
-    this.unlock();
-    if (!this._ensureReady() || this.ambientNodes) return;
-
-    const now = this.ctx.currentTime;
-    const drone = this.ctx.createOscillator();
-    const fifth = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-
-    drone.type = 'sine';
-    fifth.type = 'triangle';
-    drone.frequency.value = 73.42; // D2
-    fifth.frequency.value = 110.0; // A2
-
-    filter.type = 'lowpass';
-    filter.frequency.value = 260;
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.045, now + 1.4);
-
-    drone.connect(filter);
-    fifth.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-
-    drone.start(now);
-    fifth.start(now);
-    this.ambientNodes = { drone, fifth, gain };
-  }
-
-  stopAmbient() {
-    if (!this.ambientNodes || !this.ctx) return;
-    const { drone, fifth, gain } = this.ambientNodes;
-    const now = this.ctx.currentTime;
-    gain.gain.setTargetAtTime(0.0001, now, 0.25);
-    setTimeout(() => {
-      try {
-        drone.stop();
-        fifth.stop();
-      } catch {
-        // Ignore already stopped oscillators
-      }
-    }, 500);
-    this.ambientNodes = null;
-  }
-}
-
-```
-
-### `src/engine/Renderer.js`
+### `src/world/ArenaBuilder.js`
 
 ```javascript
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {
+  createGroundTexture,
+  createRuneDiscTexture,
+  createRunePillar
+} from '../engine/ProceduralAssets.js';
 
-export class Renderer {
-  constructor(canvas, scene, camera, presetConfig) {
-    this.canvas = canvas;
+export class ArenaBuilder {
+  constructor(scene) {
     this.scene = scene;
-    this.camera = camera;
-    this.preset = presetConfig;
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
 
-    this.webgl = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      powerPreference: 'high-performance'
-    });
-    this.webgl.outputColorSpace = THREE.SRGBColorSpace;
-    this.webgl.toneMapping = THREE.ACESFilmicToneMapping;
-    this.webgl.toneMappingExposure = 1.05;
-    this.webgl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sunLight = null;
+    this.ambientLight = null;
+    this.hemiLight = null;
+    this.accentLight = null;
 
-    this.composer = null;
-    this.bloomPass = null;
-    this.useComposer = false;
+    this.runeDisc = null;
+    this.floatingCaps = [];
+    this.pillars = [];
 
-    this.fpsAccum = 0;
-    this.fpsFrames = 0;
-    this.currentFps = 60;
+    this.treeTrunkInstanced = null;
+    this.treeCanopyLowerInstanced = null;
+    this.treeCanopyUpperInstanced = null;
+    this.bushInstanced = null;
+    this.treeTransforms = [];
+    this.bushTransforms = [];
 
-    this._buildComposer();
-    this.applyPreset(presetConfig);
+    this.currentBiome = null;
+    this.currentLevel = null;
   }
 
-  _buildComposer() {
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
+  build(levelData, biomeData, presetConfig) {
+    this.clear();
+    this.currentLevel = levelData;
+    this.currentBiome = biomeData;
 
-    this.composer = new EffectComposer(this.webgl);
-    const renderPass = new RenderPass(this.scene, this.camera);
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      this.preset.bloomStrength,
-      this.preset.bloomRadius,
-      this.preset.bloomThreshold
+    this.scene.background = new THREE.Color(biomeData.skyTop);
+    this.scene.fog = new THREE.Fog(
+      biomeData.fogColor,
+      presetConfig.fogNear,
+      presetConfig.fogFar
     );
-    const outputPass = new OutputPass();
 
-    this.composer.addPass(renderPass);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(outputPass);
+    this._buildSkyDome(biomeData);
+    this._buildLights(biomeData, presetConfig);
+    this._buildGround(levelData, biomeData);
+    this._buildPillars(levelData, biomeData);
+    this._buildVegetation(levelData, biomeData, presetConfig);
   }
 
-  applyPreset(presetConfig) {
-    this.preset = presetConfig;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, presetConfig.maxDpr) * presetConfig.resolutionScale;
-    this.webgl.setPixelRatio(Math.max(0.5, dpr));
-
-    const prevShadows = this.webgl.shadowMap.enabled;
-    this.webgl.shadowMap.enabled = Boolean(presetConfig.shadows);
-    if (prevShadows !== this.webgl.shadowMap.enabled) {
-      this.webgl.shadowMap.needsUpdate = true;
-      this.scene.traverse((obj) => {
-        if (obj.isMesh && obj.material) {
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => { m.needsUpdate = true; });
-          } else {
-            obj.material.needsUpdate = true;
-          }
+  _buildSkyDome(biomeData) {
+    const geo = new THREE.SphereGeometry(175, 24, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(biomeData.skyTop) },
+        bottomColor: { value: new THREE.Color(biomeData.skyBottom) }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
         }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          float t = clamp(h * 1.4 + 0.25, 0.0, 1.0);
+          gl_FragColor = vec4(mix(bottomColor, topColor, pow(t, 0.75)), 1.0);
+        }
+      `
+    });
+    const sky = new THREE.Mesh(geo, mat);
+    this.root.add(sky);
+  }
+
+  _buildLights(biomeData, presetConfig) {
+    this.ambientLight = new THREE.AmbientLight(biomeData.ambientColor, biomeData.ambientIntensity);
+    this.root.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(biomeData.skyBottom, biomeData.groundColor, 0.5);
+    this.root.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(biomeData.sunColor, biomeData.sunIntensity);
+    this.sunLight.position.set(22, 34, 18);
+    this.sunLight.castShadow = Boolean(presetConfig.shadows);
+    this.sunLight.shadow.camera.near = 4;
+    this.sunLight.shadow.camera.far = 95;
+    const d = 34;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.mapSize.set(presetConfig.shadowMapSize, presetConfig.shadowMapSize);
+    this.root.add(this.sunLight);
+
+    this.accentLight = new THREE.PointLight(biomeData.accentLightColor, 2.2, 42, 1.5);
+    this.accentLight.position.set(0, 6.5, -2);
+    this.root.add(this.accentLight);
+  }
+
+  _buildGround(levelData, biomeData) {
+    const tex = createGroundTexture(biomeData.groundColor, biomeData.groundAccent);
+    const outerGround = new THREE.Mesh(
+      new THREE.CircleGeometry(140, 48),
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.94,
+        metalness: 0.02
+      })
+    );
+    outerGround.rotation.x = -Math.PI * 0.5;
+    outerGround.receiveShadow = true;
+    this.root.add(outerGround);
+
+    // Arena clearing border stones
+    const r = levelData.arenaRadius;
+    const borderRing = new THREE.Mesh(
+      new THREE.RingGeometry(r - 0.55, r + 0.35, 64),
+      new THREE.MeshStandardMaterial({
+        color: 0x5d576e,
+        emissive: biomeData.runeColor,
+        emissiveIntensity: 0.25,
+        roughness: 0.85,
+        side: THREE.DoubleSide
+      })
+    );
+    borderRing.rotation.x = -Math.PI * 0.5;
+    borderRing.position.y = 0.03;
+    this.root.add(borderRing);
+
+    // Glowing Elder Rune circle at centre
+    const runeTex = createRuneDiscTexture(biomeData.runeColor);
+    this.runeDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 16),
+      new THREE.MeshBasicMaterial({
+        map: runeTex,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    this.runeDisc.rotation.x = -Math.PI * 0.5;
+    this.runeDisc.position.y = 0.04;
+    this.root.add(this.runeDisc);
+  }
+
+  _buildPillars(levelData, biomeData) {
+    this.pillars = [];
+    this.floatingCaps = [];
+    const defs = levelData.pillars || [];
+    for (const def of defs) {
+      const { group, cap } = createRunePillar(def.height, def.radius, biomeData.runeColor);
+      group.position.set(def.x, 0, def.z);
+      this.root.add(group);
+      this.floatingCaps.push({ mesh: cap, baseY: cap.position.y, phase: Math.random() * Math.PI * 2 });
+      this.pillars.push({ x: def.x, z: def.z, radius: def.radius * 1.15 });
+    }
+  }
+
+  _buildVegetation(levelData, biomeData, presetConfig) {
+    const maxTrees = 120;
+    const maxBushes = 110;
+    const arenaR = levelData.arenaRadius;
+
+    this.treeTransforms = [];
+    this.bushTransforms = [];
+
+    // Deterministic seeded ring of forest trees outside the clearing
+    let seed = 4219;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < maxTrees; i++) {
+      const angle = (i / maxTrees) * Math.PI * 2 + (rand() - 0.5) * 0.16;
+      const dist = arenaR + 3.2 + rand() * 34;
+      const scale = 0.85 + rand() * 0.95;
+      this.treeTransforms.push({
+        x: Math.cos(angle) * dist,
+        z: Math.sin(angle) * dist,
+        scale,
+        rotY: rand() * Math.PI * 2
       });
     }
 
-    this.useComposer = Boolean(presetConfig.bloom);
-    if (this.bloomPass) {
-      this.bloomPass.strength = presetConfig.bloomStrength;
-      this.bloomPass.radius = presetConfig.bloomRadius;
-      this.bloomPass.threshold = presetConfig.bloomThreshold;
+    for (let i = 0; i < maxBushes; i++) {
+      const angle = rand() * Math.PI * 2;
+      const dist = arenaR + 0.9 + rand() * 14;
+      const scale = 0.65 + rand() * 0.9;
+      this.bushTransforms.push({
+        x: Math.cos(angle) * dist,
+        z: Math.sin(angle) * dist,
+        scale,
+        rotY: rand() * Math.PI * 2
+      });
     }
 
-    this.camera.far = presetConfig.drawDistance;
-    this.camera.updateProjectionMatrix();
+    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.55, 4.2, 6);
+    trunkGeo.translate(0, 2.1, 0);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      color: biomeData.trunkColor || 0x3d2c24,
+      roughness: 0.92
+    });
 
+    const canopyLowerGeo = new THREE.ConeGeometry(2.35, 5.2, 7);
+    canopyLowerGeo.translate(0, 5.2, 0);
+    const canopyUpperGeo = new THREE.ConeGeometry(1.75, 4.2, 7);
+    canopyUpperGeo.translate(0, 7.6, 0);
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: biomeData.treeColor || 0x274d36,
+      roughness: 0.86
+    });
+
+    const bushGeo = new THREE.DodecahedronGeometry(0.85, 0);
+    bushGeo.translate(0, 0.55, 0);
+    const bushMat = new THREE.MeshStandardMaterial({
+      color: biomeData.groundAccent || 0x35573c,
+      roughness: 0.9
+    });
+
+    this.treeTrunkInstanced = new THREE.InstancedMesh(trunkGeo, trunkMat, maxTrees);
+    this.treeCanopyLowerInstanced = new THREE.InstancedMesh(canopyLowerGeo, canopyMat, maxTrees);
+    this.treeCanopyUpperInstanced = new THREE.InstancedMesh(canopyUpperGeo, canopyMat, maxTrees);
+    this.bushInstanced = new THREE.InstancedMesh(bushGeo, bushMat, maxBushes);
+
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < maxTrees; i++) {
+      const t = this.treeTransforms[i];
+      dummy.position.set(t.x, 0, t.z);
+      dummy.rotation.set(0, t.rotY, 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.updateMatrix();
+      this.treeTrunkInstanced.setMatrixAt(i, dummy.matrix);
+      this.treeCanopyLowerInstanced.setMatrixAt(i, dummy.matrix);
+      this.treeCanopyUpperInstanced.setMatrixAt(i, dummy.matrix);
+    }
+
+    for (let i = 0; i < maxBushes; i++) {
+      const b = this.bushTransforms[i];
+      dummy.position.set(b.x, 0, b.z);
+      dummy.rotation.set(0, b.rotY, 0);
+      dummy.scale.set(b.scale * 1.15, b.scale * 0.78, b.scale);
+      dummy.updateMatrix();
+      this.bushInstanced.setMatrixAt(i, dummy.matrix);
+    }
+
+    this.treeTrunkInstanced.castShadow = true;
+    this.treeCanopyLowerInstanced.castShadow = true;
+    this.treeCanopyUpperInstanced.castShadow = true;
+    this.bushInstanced.receiveShadow = true;
+
+    this.root.add(
+      this.treeTrunkInstanced,
+      this.treeCanopyLowerInstanced,
+      this.treeCanopyUpperInstanced,
+      this.bushInstanced
+    );
+
+    this.applyPreset(presetConfig);
+  }
+
+  applyPreset(presetConfig) {
     if (this.scene.fog && this.scene.fog.isFog) {
       this.scene.fog.near = presetConfig.fogNear;
       this.scene.fog.far = presetConfig.fogFar;
     }
 
-    this.resize();
-  }
-
-  resize() {
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
-    const dpr = Math.min(window.devicePixelRatio || 1, this.preset.maxDpr) * this.preset.resolutionScale;
-
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-
-    this.webgl.setPixelRatio(Math.max(0.5, dpr));
-    this.webgl.setSize(width, height, false);
-
-    if (this.composer) {
-      this.composer.setPixelRatio(Math.max(0.5, dpr));
-      this.composer.setSize(width, height);
-    }
-    if (this.bloomPass) {
-      this.bloomPass.resolution.set(width, height);
-    }
-  }
-
-  render(dt) {
-    this.fpsAccum += dt;
-    this.fpsFrames += 1;
-    if (this.fpsAccum >= 0.4) {
-      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
-      this.fpsAccum = 0;
-      this.fpsFrames = 0;
-    }
-
-    if (this.useComposer && this.composer) {
-      this.composer.render();
-    } else {
-      this.webgl.render(this.scene, this.camera);
-    }
-  }
-
-  getFps() {
-    return this.currentFps;
-  }
-
-  dispose() {
-    if (this.composer) {
-      this.composer.dispose();
-    }
-    this.webgl.dispose();
-  }
-}
-
-```
-
-### `src/engine/InputManager.js`
-
-```javascript
-export class InputManager {
-  constructor(canvas) {
-    this.canvas = canvas;
-    this.keys = new Set();
-
-    this.moveX = 0;
-    this.moveZ = 0;
-    this.touchMoveX = 0;
-    this.touchMoveZ = 0;
-
-    this.aimYawDelta = 0;
-    this.aimPitchDelta = 0;
-
-    this.mouseNdc = { x: 0, y: 0 };
-    this.mouseScreen = { x: window.innerWidth * 0.5, y: window.innerHeight * 0.5 };
-
-    this.primaryHeld = false;
-    this.primaryPressed = false;
-    this.specialPressed = false;
-    this.dodgePressed = false;
-    this.lockTogglePressed = false;
-    this.pausePressed = false;
-
-    this.gameplayActive = false;
-    this.isTouchDevice =
-      'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0;
-    this.forceTouchControls = false;
-
-    this._joyTouchId = null;
-    this._joyOrigin = { x: 0, y: 0 };
-    this._camTouchId = null;
-    this._camLast = { x: 0, y: 0 };
-    this._mouseDragActive = false;
-    this._mouseLast = { x: 0, y: 0 };
-
-    this._bindDomElements();
-    this._bindKeyboardMouse();
-    this._bindTouchControls();
-  }
-
-  _bindDomElements() {
-    this.mobileRoot = document.getElementById('mobile-controls');
-    this.joyZone = document.getElementById('touch-joystick-zone');
-    this.joyKnob = document.getElementById('touch-joystick-knob');
-    this.btnTouchPrimary = document.getElementById('btn-touch-primary');
-    this.btnTouchSpecial = document.getElementById('btn-touch-special');
-    this.btnTouchDodge = document.getElementById('btn-touch-dodge');
-    this.btnTouchLock = document.getElementById('btn-touch-lock');
-  }
-
-  _bindKeyboardMouse() {
-    window.addEventListener('keydown', (e) => {
-      if (e.code === 'Escape') {
-        this.pausePressed = true;
-        return;
-      }
-      if (!this.gameplayActive) return;
-
-      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
-        e.preventDefault();
-      }
-      if (!e.repeat) {
-        if (e.code === 'Space' || e.code === 'ShiftLeft') this.dodgePressed = true;
-        if (e.code === 'KeyQ' || e.code === 'KeyE') this.specialPressed = true;
-        if (e.code === 'Tab' || e.code === 'KeyF') this.lockTogglePressed = true;
-      }
-      this.keys.add(e.code);
-    });
-
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-    });
-
-    window.addEventListener('blur', () => {
-      this.keys.clear();
-      this.primaryHeld = false;
-      this.touchMoveX = 0;
-      this.touchMoveZ = 0;
-    });
-
-    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
-    window.addEventListener('mousemove', (e) => {
-      this.mouseScreen.x = e.clientX;
-      this.mouseScreen.y = e.clientY;
-      this.mouseNdc.x = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      this.mouseNdc.y = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
-
-      if (this.gameplayActive && this._mouseDragActive) {
-        const dx = e.clientX - this._mouseLast.x;
-        const dy = e.clientY - this._mouseLast.y;
-        this.aimYawDelta -= dx * 0.0055;
-        this.aimPitchDelta += dy * 0.004;
-      }
-      this._mouseLast.x = e.clientX;
-      this._mouseLast.y = e.clientY;
-    });
-
-    this.canvas.addEventListener('mousedown', (e) => {
-      if (!this.gameplayActive) return;
-      if (e.button === 0) {
-        this.primaryHeld = true;
-        this.primaryPressed = true;
-      } else if (e.button === 2) {
-        this.specialPressed = true;
-      } else if (e.button === 1) {
-        this._mouseDragActive = true;
-        this._mouseLast.x = e.clientX;
-        this._mouseLast.y = e.clientY;
-      }
-    });
-
-    window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.primaryHeld = false;
-      if (e.button === 1) this._mouseDragActive = false;
-    });
-  }
-
-  _bindTouchControls() {
-    if (this.joyZone && this.joyKnob) {
-      const maxRadius = 40;
-
-      const updateKnob = (clientX, clientY) => {
-        const dx = clientX - this._joyOrigin.x;
-        const dy = clientY - this._joyOrigin.y;
-        const dist = Math.hypot(dx, dy);
-        const clamped = Math.min(dist, maxRadius);
-        const angle = Math.atan2(dy, dx);
-        const nx = dist > 4 ? (Math.cos(angle) * clamped) / maxRadius : 0;
-        const ny = dist > 4 ? (Math.sin(angle) * clamped) / maxRadius : 0;
-
-        this.touchMoveX = nx;
-        this.touchMoveZ = ny;
-        this.joyKnob.style.transform = `translate(calc(-50% + ${nx * maxRadius}px), calc(-50% + ${ny * maxRadius}px))`;
-      };
-
-      this.joyZone.addEventListener('touchstart', (e) => {
-        if (!this.gameplayActive) return;
-        e.preventDefault();
-        const t = e.changedTouches[0];
-        this._joyTouchId = t.identifier;
-        const rect = this.joyZone.getBoundingClientRect();
-        this._joyOrigin.x = rect.left + rect.width * 0.5;
-        this._joyOrigin.y = rect.top + rect.height * 0.5;
-        updateKnob(t.clientX, t.clientY);
-      }, { passive: false });
-
-      this.joyZone.addEventListener('touchmove', (e) => {
-        if (this._joyTouchId === null) return;
-        for (const t of e.changedTouches) {
-          if (t.identifier === this._joyTouchId) {
-            e.preventDefault();
-            updateKnob(t.clientX, t.clientY);
-            break;
-          }
-        }
-      }, { passive: false });
-
-      const endJoy = (e) => {
-        for (const t of e.changedTouches) {
-          if (t.identifier === this._joyTouchId) {
-            this._joyTouchId = null;
-            this.touchMoveX = 0;
-            this.touchMoveZ = 0;
-            this.joyKnob.style.transform = 'translate(-50%, -50%)';
-            break;
-          }
-        }
-      };
-
-      this.joyZone.addEventListener('touchend', endJoy);
-      this.joyZone.addEventListener('touchcancel', endJoy);
-    }
-
-    // Touch camera orbit on open canvas space
-    this.canvas.addEventListener('touchstart', (e) => {
-      if (!this.gameplayActive) return;
-      if (this._camTouchId !== null) return;
-      const t = e.changedTouches[0];
-      this._camTouchId = t.identifier;
-      this._camLast.x = t.clientX;
-      this._camLast.y = t.clientY;
-    }, { passive: true });
-
-    this.canvas.addEventListener('touchmove', (e) => {
-      if (!this.gameplayActive || this._camTouchId === null) return;
-      for (const t of e.changedTouches) {
-        if (t.identifier === this._camTouchId) {
-          const dx = t.clientX - this._camLast.x;
-          const dy = t.clientY - this._camLast.y;
-          this.aimYawDelta -= dx * 0.0065;
-          this.aimPitchDelta += dy * 0.004;
-          this._camLast.x = t.clientX;
-          this._camLast.y = t.clientY;
-          break;
+    if (this.sunLight) {
+      this.sunLight.castShadow = Boolean(presetConfig.shadows);
+      if (
+        this.sunLight.shadow.mapSize.x !== presetConfig.shadowMapSize ||
+        this.sunLight.shadow.mapSize.y !== presetConfig.shadowMapSize
+      ) {
+        this.sunLight.shadow.mapSize.set(presetConfig.shadowMapSize, presetConfig.shadowMapSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
         }
       }
-    }, { passive: true });
-
-    const endCam = (e) => {
-      for (const t of e.changedTouches) {
-        if (t.identifier === this._camTouchId) {
-          this._camTouchId = null;
-          break;
-        }
-      }
-    };
-    this.canvas.addEventListener('touchend', endCam);
-    this.canvas.addEventListener('touchcancel', endCam);
-
-    // Touch action buttons
-    if (this.btnTouchPrimary) {
-      const startPrimary = (e) => {
-        e.preventDefault();
-        if (!this.gameplayActive) return;
-        this.primaryHeld = true;
-        this.primaryPressed = true;
-      };
-      const stopPrimary = () => {
-        this.primaryHeld = false;
-      };
-      this.btnTouchPrimary.addEventListener('touchstart', startPrimary, { passive: false });
-      this.btnTouchPrimary.addEventListener('touchend', stopPrimary);
-      this.btnTouchPrimary.addEventListener('touchcancel', stopPrimary);
-      this.btnTouchPrimary.addEventListener('mousedown', startPrimary);
-      window.addEventListener('mouseup', stopPrimary);
     }
 
-    if (this.btnTouchSpecial) {
-      const triggerSpecial = (e) => {
-        e.preventDefault();
-        if (this.gameplayActive) this.specialPressed = true;
-      };
-      this.btnTouchSpecial.addEventListener('touchstart', triggerSpecial, { passive: false });
-      this.btnTouchSpecial.addEventListener('click', triggerSpecial);
+    const density = THREE.MathUtils.clamp(presetConfig.vegetationDensity, 0.2, 1.0);
+    if (this.treeTrunkInstanced) {
+      const treeCount = Math.max(18, Math.round(this.treeTransforms.length * density));
+      this.treeTrunkInstanced.count = treeCount;
+      this.treeCanopyLowerInstanced.count = treeCount;
+      this.treeCanopyUpperInstanced.count = treeCount;
     }
-
-    if (this.btnTouchDodge) {
-      const triggerDodge = (e) => {
-        e.preventDefault();
-        if (this.gameplayActive) this.dodgePressed = true;
-      };
-      this.btnTouchDodge.addEventListener('touchstart', triggerDodge, { passive: false });
-      this.btnTouchDodge.addEventListener('click', triggerDodge);
-    }
-
-    if (this.btnTouchLock) {
-      const triggerLock = (e) => {
-        e.preventDefault();
-        if (this.gameplayActive) this.lockTogglePressed = true;
-      };
-      this.btnTouchLock.addEventListener('touchstart', triggerLock, { passive: false });
-      this.btnTouchLock.addEventListener('click', triggerLock);
+    if (this.bushInstanced) {
+      this.bushInstanced.count = Math.max(14, Math.round(this.bushTransforms.length * density));
     }
   }
 
-  setGameplayActive(active) {
-    this.gameplayActive = active;
-    if (!active) {
-      this.keys.clear();
-      this.primaryHeld = false;
-      this.touchMoveX = 0;
-      this.touchMoveZ = 0;
-      if (this.joyKnob) {
-        this.joyKnob.style.transform = 'translate(-50%, -50%)';
-      }
+  update(dt, elapsed) {
+    if (this.runeDisc) {
+      this.runeDisc.rotation.z = elapsed * 0.08;
     }
-    this.updateTouchVisibility(this.forceTouchControls);
-  }
-
-  updateTouchVisibility(forceTouch) {
-    this.forceTouchControls = Boolean(forceTouch);
-    if (!this.mobileRoot) return;
-    const shouldShow = this.gameplayActive && (this.isTouchDevice || this.forceTouchControls);
-    this.mobileRoot.classList.toggle('hidden', !shouldShow);
-  }
-
-  sampleMovement() {
-    let kx = 0;
-    let kz = 0;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kx += 1;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kz -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kz += 1;
-
-    // Keyboard camera yaw helpers (J / L)
-    if (this.keys.has('KeyJ')) this.aimYawDelta += 0.032;
-    if (this.keys.has('KeyL')) this.aimYawDelta -= 0.032;
-
-    const combinedX = Math.abs(this.touchMoveX) > 0.05 ? this.touchMoveX : kx;
-    const combinedZ = Math.abs(this.touchMoveZ) > 0.05 ? this.touchMoveZ : kz;
-    const len = Math.hypot(combinedX, combinedZ);
-
-    if (len > 1) {
-      this.moveX = combinedX / len;
-      this.moveZ = combinedZ / len;
-    } else {
-      this.moveX = combinedX;
-      this.moveZ = combinedZ;
+    if (this.accentLight) {
+      this.accentLight.intensity = 2.0 + Math.sin(elapsed * 2.1) * 0.35;
+    }
+    for (const item of this.floatingCaps) {
+      item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.2 + item.phase) * 0.22;
+      item.mesh.rotation.y += dt * 0.9;
     }
   }
 
-  consumeFrameActions() {
-    const actions = {
-      primaryPressed: this.primaryPressed,
-      primaryHeld: this.primaryHeld,
-      specialPressed: this.specialPressed,
-      dodgePressed: this.dodgePressed,
-      lockTogglePressed: this.lockTogglePressed,
-      pausePressed: this.pausePressed,
-      aimYawDelta: this.aimYawDelta,
-      aimPitchDelta: this.aimPitchDelta
-    };
-
-    this.primaryPressed = false;
-    this.specialPressed = false;
-    this.dodgePressed = false;
-    this.lockTogglePressed = false;
-    this.pausePressed = false;
-    this.aimYawDelta = 0;
-    this.aimPitchDelta = 0;
-
-    return actions;
-  }
-}
-
-```
-
-### `src/engine/CameraRig.js`
-
-```javascript
-import * as THREE from 'three';
-
-export class CameraRig {
-  constructor(camera) {
-    this.camera = camera;
-    this.yaw = 0;
-    this.pitch = 0.42;
-    this.distance = 13.5;
-
-    this.currentPos = new THREE.Vector3(0, 8, 26);
-    this.currentLookAt = new THREE.Vector3(0, 1.8, 0);
-    this.desiredPos = new THREE.Vector3();
-    this.desiredLookAt = new THREE.Vector3();
-
-    this.shakeTime = 0;
-    this.shakeDuration = 0.001;
-    this.shakeIntensity = 0;
-    this.screenShakeEnabled = true;
-
-    this._raycaster = new THREE.Raycaster();
-    this._aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.4);
-    this._hitPoint = new THREE.Vector3();
-    this._forward = new THREE.Vector3();
-    this._right = new THREE.Vector3();
-    this._up = new THREE.Vector3(0, 1, 0);
-  }
-
-  setScreenShakeEnabled(enabled) {
-    this.screenShakeEnabled = Boolean(enabled);
-    if (!this.screenShakeEnabled) {
-      this.shakeTime = 0;
-    }
-  }
-
-  addShake(intensity = 0.35, duration = 0.25) {
-    if (!this.screenShakeEnabled) return;
-    if (intensity >= this.shakeIntensity || this.shakeTime <= 0) {
-      this.shakeIntensity = intensity;
-      this.shakeDuration = Math.max(0.05, duration);
-      this.shakeTime = this.shakeDuration;
-    }
-  }
-
-  snapTo(playerPos, targetPos = null) {
-    if (targetPos) {
-      const dx = targetPos.x - playerPos.x;
-      const dz = targetPos.z - playerPos.z;
-      this.yaw = Math.atan2(-dx, -dz);
-    } else {
-      this.yaw = 0;
-    }
-    this.pitch = 0.42;
-    this._computeDesired(playerPos, targetPos);
-    this.currentPos.copy(this.desiredPos);
-    this.currentLookAt.copy(this.desiredLookAt);
-    this.camera.position.copy(this.currentPos);
-    this.camera.lookAt(this.currentLookAt);
-  }
-
-  _computeDesired(playerPos, lockTargetPos) {
-    const horizDist = Math.cos(this.pitch) * this.distance;
-    const vertDist = Math.sin(this.pitch) * this.distance + 2.4;
-
-    this.desiredPos.set(
-      playerPos.x + Math.sin(this.yaw) * horizDist,
-      playerPos.y + vertDist,
-      playerPos.z + Math.cos(this.yaw) * horizDist
-    );
-
-    if (lockTargetPos) {
-      this.desiredLookAt.set(
-        playerPos.x * 0.62 + lockTargetPos.x * 0.38,
-        playerPos.y * 0.55 + (lockTargetPos.y + 1.8) * 0.45,
-        playerPos.z * 0.62 + lockTargetPos.z * 0.38
-      );
-    } else {
-      this.desiredLookAt.set(
-        playerPos.x - Math.sin(this.yaw) * 4.0,
-        playerPos.y + 2.1,
-        playerPos.z - Math.cos(this.yaw) * 4.0
-      );
-    }
-  }
-
-  update(dt, playerPos, lockTargetPos, yawDelta, pitchDelta, isMenuOrbit = false) {
-    if (isMenuOrbit) {
-      this.yaw += dt * 0.18;
-      this.pitch = 0.34;
-      this._computeDesired(new THREE.Vector3(0, 1.5, 0), null);
-      this.desiredPos.multiplyScalar(1.45);
-      this.currentPos.lerp(this.desiredPos, 1 - Math.exp(-3 * dt));
-      this.currentLookAt.lerp(new THREE.Vector3(0, 3.0, -4), 1 - Math.exp(-3 * dt));
-      this.camera.position.copy(this.currentPos);
-      this.camera.lookAt(this.currentLookAt);
-      return;
-    }
-
-    if (lockTargetPos) {
-      const dx = lockTargetPos.x - playerPos.x;
-      const dz = lockTargetPos.z - playerPos.z;
-      const targetYaw = Math.atan2(-dx, -dz);
-      let diff = targetYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * (1 - Math.exp(-5.5 * dt));
-    } else {
-      this.yaw += yawDelta;
-    }
-
-    this.pitch = THREE.MathUtils.clamp(this.pitch + pitchDelta, 0.22, 0.85);
-    this._computeDesired(playerPos, lockTargetPos);
-
-    const smooth = 1 - Math.exp(-8.5 * dt);
-    this.currentPos.lerp(this.desiredPos, smooth);
-    this.currentLookAt.lerp(this.desiredLookAt, smooth);
-
-    this.camera.position.copy(this.currentPos);
-
-    if (this.shakeTime > 0 && this.screenShakeEnabled) {
-      this.shakeTime = Math.max(0, this.shakeTime - dt);
-      const decay = this.shakeTime / this.shakeDuration;
-      const mag = this.shakeIntensity * decay;
-      this.camera.position.x += (Math.random() - 0.5) * mag * 2;
-      this.camera.position.y += (Math.random() - 0.5) * mag * 1.6;
-      this.camera.position.z += (Math.random() - 0.5) * mag * 2;
-    }
-
-    this.camera.lookAt(this.currentLookAt);
-  }
-
-  getMovementBasis() {
-    this._forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).normalize();
-    this._right.crossVectors(this._forward, this._up).normalize();
-    return { forward: this._forward, right: this._right };
-  }
-
-  getAimPoint(playerPos, mouseNdc, lockTargetPos, isTouchActive) {
-    if (lockTargetPos) {
-      return new THREE.Vector3(lockTargetPos.x, lockTargetPos.y + 2.2, lockTargetPos.z);
-    }
-
-    if (isTouchActive) {
-      const { forward } = this.getMovementBasis();
-      return new THREE.Vector3(
-        playerPos.x + forward.x * 20,
-        playerPos.y + 1.6,
-        playerPos.z + forward.z * 20
-      );
-    }
-
-    this._raycaster.setFromCamera(mouseNdc, this.camera);
-    const hit = this._raycaster.ray.intersectPlane(this._aimPlane, this._hitPoint);
-    if (hit) {
-      return this._hitPoint.clone();
-    }
-    const { forward } = this.getMovementBasis();
-    return new THREE.Vector3(
-      playerPos.x + forward.x * 20,
-      playerPos.y + 1.5,
-      playerPos.z + forward.z * 20
-    );
-  }
-
-  projectToScreen(worldPos) {
-    const v = worldPos.clone().project(this.camera);
-    return {
-      x: (v.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
-      visible: v.z >= -1 && v.z <= 1
-    };
-  }
-}
-
-```
-
-### `src/engine/ParticleSystem.js`
-
-```javascript
-import * as THREE from 'three';
-import { createSoftParticleTexture } from './ProceduralAssets.js';
-
-export class ParticleSystem {
-  constructor(scene, presetConfig) {
-    this.scene = scene;
-    this.maxPool = 700;
-    this.activeLimit = presetConfig.particlesMax;
-    this.scaleFactor = presetConfig.particleScale;
-
-    this.positions = new Float32Array(this.maxPool * 3);
-    this.colors = new Float32Array(this.maxPool * 3);
-    this.velocities = new Float32Array(this.maxPool * 3);
-    this.lives = new Float32Array(this.maxPool);
-    this.maxLives = new Float32Array(this.maxPool);
-    this.gravities = new Float32Array(this.maxPool);
-    this.baseColors = new Float32Array(this.maxPool * 3);
-    this.cursor = 0;
-
-    for (let i = 0; i < this.maxPool; i++) {
-      this.positions[i * 3 + 1] = -999;
-      this.lives[i] = 0;
-    }
-
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
-
-    this.material = new THREE.PointsMaterial({
-      size: 0.62,
-      map: createSoftParticleTexture(),
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending
-    });
-
-    this.points = new THREE.Points(this.geometry, this.material);
-    this.points.frustumCulled = false;
-    this.scene.add(this.points);
-
-    this._tmpColor = new THREE.Color();
-  }
-
-  applyPreset(presetConfig) {
-    this.activeLimit = Math.min(this.maxPool, presetConfig.particlesMax);
-    this.scaleFactor = presetConfig.particleScale;
-    for (let i = this.activeLimit; i < this.maxPool; i++) {
-      this.lives[i] = 0;
-      this.positions[i * 3 + 1] = -999;
-    }
-    this.geometry.attributes.position.needsUpdate = true;
-  }
-
-  spawnOne(pos, vel, colorHex, life = 0.5, gravity = 0) {
-    const idx = this.cursor % this.activeLimit;
-    this.cursor = (this.cursor + 1) % this.activeLimit;
-
-    const i3 = idx * 3;
-    this.positions[i3] = pos.x;
-    this.positions[i3 + 1] = pos.y;
-    this.positions[i3 + 2] = pos.z;
-
-    this.velocities[i3] = vel.x;
-    this.velocities[i3 + 1] = vel.y;
-    this.velocities[i3 + 2] = vel.z;
-
-    this._tmpColor.setHex(colorHex);
-    this.baseColors[i3] = this._tmpColor.r;
-    this.baseColors[i3 + 1] = this._tmpColor.g;
-    this.baseColors[i3 + 2] = this._tmpColor.b;
-
-    this.colors[i3] = this._tmpColor.r;
-    this.colors[i3 + 1] = this._tmpColor.g;
-    this.colors[i3 + 2] = this._tmpColor.b;
-
-    this.lives[idx] = life;
-    this.maxLives[idx] = Math.max(0.05, life);
-    this.gravities[idx] = gravity;
-  }
-
-  spawnBurst(origin, {
-    count = 16,
-    color = 0xff8a3d,
-    secondaryColor = null,
-    speed = 5.5,
-    upward = 2.5,
-    life = 0.55,
-    spread = 0.3,
-    gravity = -6.0
-  } = {}) {
-    const scaledCount = Math.max(2, Math.round(count * this.scaleFactor));
-    const pos = new THREE.Vector3();
-    const vel = new THREE.Vector3();
-
-    for (let i = 0; i < scaledCount; i++) {
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      const spd = speed * (0.45 + Math.random() * 0.75);
-
-      pos.set(
-        origin.x + (Math.random() - 0.5) * spread,
-        origin.y + (Math.random() - 0.5) * spread,
-        origin.z + (Math.random() - 0.5) * spread
-      );
-      vel.set(
-        Math.sin(phi) * Math.cos(theta) * spd,
-        Math.abs(Math.cos(phi)) * spd * 0.7 + upward,
-        Math.sin(phi) * Math.sin(theta) * spd
-      );
-      const hex = secondaryColor && Math.random() > 0.5 ? secondaryColor : color;
-      this.spawnOne(pos, vel, hex, life * (0.7 + Math.random() * 0.5), gravity);
-    }
-  }
-
-  spawnTrail(origin, color = 0xffc857, life = 0.28) {
-    if (Math.random() > Math.max(0.35, this.scaleFactor)) return;
-    const vel = {
-      x: (Math.random() - 0.5) * 1.1,
-      y: 0.4 + Math.random() * 0.9,
-      z: (Math.random() - 0.5) * 1.1
-    };
-    this.spawnOne(origin, vel, color, life, -0.5);
-  }
-
-  spawnAmbientMote(arenaRadius, color = 0xb8ff8c) {
-    const angle = Math.random() * Math.PI * 2;
-    const radius = Math.sqrt(Math.random()) * arenaRadius * 0.95;
-    const pos = {
-      x: Math.cos(angle) * radius,
-      y: 0.8 + Math.random() * 6.5,
-      z: Math.sin(angle) * radius
-    };
-    const vel = {
-      x: (Math.random() - 0.5) * 0.45,
-      y: 0.15 + Math.random() * 0.35,
-      z: (Math.random() - 0.5) * 0.45
-    };
-    this.spawnOne(pos, vel, color, 2.4 + Math.random() * 1.6, 0);
-  }
-
-  update(dt) {
-    for (let i = 0; i < this.activeLimit; i++) {
-      if (this.lives[i] <= 0) continue;
-
-      this.lives[i] -= dt;
-      const i3 = i * 3;
-      if (this.lives[i] <= 0) {
-        this.positions[i3 + 1] = -999;
-        continue;
-      }
-
-      this.velocities[i3 + 1] += this.gravities[i] * dt;
-      this.positions[i3] += this.velocities[i3] * dt;
-      this.positions[i3 + 1] += this.velocities[i3 + 1] * dt;
-      this.positions[i3 + 2] += this.velocities[i3 + 2] * dt;
-
-      const fade = Math.max(0, this.lives[i] / this.maxLives[i]);
-      this.colors[i3] = this.baseColors[i3] * fade;
-      this.colors[i3 + 1] = this.baseColors[i3 + 1] * fade;
-      this.colors[i3 + 2] = this.baseColors[i3 + 2] * fade;
-    }
-
-    this.geometry.attributes.position.needsUpdate = true;
-    this.geometry.attributes.color.needsUpdate = true;
+  getPillars() {
+    return this.pillars;
   }
 
   clear() {
-    for (let i = 0; i < this.maxPool; i++) {
-      this.lives[i] = 0;
-      this.positions[i * 3 + 1] = -999;
+    while (this.root.children.length > 0) {
+      const child = this.root.children[0];
+      this.root.remove(child);
+      child.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
     }
-    this.geometry.attributes.position.needsUpdate = true;
+    this.pillars = [];
+    this.floatingCaps = [];
+    this.treeTrunkInstanced = null;
+    this.treeCanopyLowerInstanced = null;
+    this.treeCanopyUpperInstanced = null;
+    this.bushInstanced = null;
   }
 }
 
 ```
 
-### `src/engine/ProceduralAssets.js`
+### `src/entities/Projectile.js`
 
 ```javascript
 import * as THREE from 'three';
 
-const textureCache = new Map();
+export class Projectile {
+  constructor(scene, spellData, origin, direction, damageMult = 1.0) {
+    this.scene = scene;
+    this.spell = spellData;
+    this.damage = spellData.damage * damageMult;
+    this.speed = spellData.speed;
+    this.radius = spellData.radius;
+    this.maxDist = spellData.range;
+    this.traveled = 0;
+    this.alive = true;
+    this.trailTimer = 0;
 
-export function createSoftParticleTexture() {
-  if (textureCache.has('soft_particle')) return textureCache.get('soft_particle');
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d');
-  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.35, 'rgba(255,255,255,0.75)');
-  grad.addColorStop(0.75, 'rgba(255,255,255,0.18)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
+    this.direction = direction.clone().normalize();
+    this.position = origin.clone();
 
-  const tex = new THREE.CanvasTexture(canvas);
-  textureCache.set('soft_particle', tex);
-  return tex;
-}
+    this.group = new THREE.Group();
+    this.group.position.copy(this.position);
 
-export function createGroundTexture(baseHex, accentHex) {
-  const key = `ground_${baseHex}_${accentHex}`;
-  if (textureCache.has(key)) return textureCache.get(key);
+    const coreGeo = new THREE.SphereGeometry(this.radius * 0.72, 10, 8);
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xfff6d6
+    });
+    const core = new THREE.Mesh(coreGeo, coreMat);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
+    const shellGeo = new THREE.IcosahedronGeometry(this.radius, 1);
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: spellData.color,
+      emissive: spellData.color,
+      emissiveIntensity: 2.2,
+      roughness: 0.2,
+      transparent: true,
+      opacity: 0.88
+    });
+    this.shell = new THREE.Mesh(shellGeo, shellMat);
 
-  const base = new THREE.Color(baseHex);
-  const accent = new THREE.Color(accentHex);
+    this.group.add(core, this.shell);
 
-  ctx.fillStyle = `#${base.getHexString()}`;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Organic mossy patches
-  for (let i = 0; i < 180; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const r = 8 + Math.random() * 34;
-    ctx.fillStyle = i % 2 === 0
-      ? `rgba(${Math.round(accent.r * 255)}, ${Math.round(accent.g * 255)}, ${Math.round(accent.b * 255)}, 0.16)`
-      : 'rgba(10, 16, 14, 0.14)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Subtle carved stone ring lines
-  ctx.strokeStyle = 'rgba(220, 210, 245, 0.08)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 6; i++) {
-    ctx.beginPath();
-    ctx.arc(256, 256, 48 + i * 38, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 5);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  textureCache.set(key, tex);
-  return tex;
-}
-
-export function createStoneTexture() {
-  if (textureCache.has('stone')) return textureCache.get('stone');
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#474654';
-  ctx.fillRect(0, 0, 256, 256);
-
-  for (let i = 0; i < 420; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const s = 2 + Math.random() * 10;
-    const shade = 52 + Math.floor(Math.random() * 44);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 2}, ${shade + 10})`;
-    ctx.fillRect(x, y, s, s * 0.7);
-  }
-
-  ctx.strokeStyle = 'rgba(20, 18, 28, 0.35)';
-  ctx.lineWidth = 2;
-  for (let y = 32; y < 256; y += 64) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(256, y);
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  textureCache.set('stone', tex);
-  return tex;
-}
-
-export function createRuneDiscTexture(hexColor = 0xb774ff) {
-  const key = `rune_disc_${hexColor}`;
-  if (textureCache.has(key)) return textureCache.get(key);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  const col = `#${new THREE.Color(hexColor).getHexString()}`;
-
-  ctx.clearRect(0, 0, 512, 512);
-  ctx.strokeStyle = col;
-  ctx.lineWidth = 4;
-
-  // Concentric runic circles
-  ctx.globalAlpha = 0.7;
-  ctx.beginPath();
-  ctx.arc(256, 256, 232, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.arc(256, 256, 194, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Inner hexagram star
-  ctx.globalAlpha = 0.5;
-  for (let offset = 0; offset < 2; offset++) {
-    ctx.beginPath();
-    for (let i = 0; i <= 3; i++) {
-      const a = (i * (Math.PI * 2)) / 3 + offset * (Math.PI / 3);
-      const x = 256 + Math.cos(a) * 188;
-      const y = 256 + Math.sin(a) * 188;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    if (spellData.aoeRadius > 0) {
+      const haloGeo = new THREE.TorusGeometry(this.radius * 1.15, 0.06, 6, 16);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: spellData.trailColor,
+        transparent: true,
+        opacity: 0.8
+      });
+      this.halo = new THREE.Mesh(haloGeo, haloMat);
+      this.group.add(this.halo);
     }
-    ctx.stroke();
+
+    this.scene.add(this.group);
   }
 
-  // Radial rune ticks
-  ctx.globalAlpha = 0.85;
-  ctx.lineWidth = 3;
-  for (let i = 0; i < 12; i++) {
-    const a = (i * Math.PI * 2) / 12;
-    ctx.beginPath();
-    ctx.moveTo(256 + Math.cos(a) * 198, 256 + Math.sin(a) * 198);
-    ctx.lineTo(256 + Math.cos(a) * 228, 256 + Math.sin(a) * 228);
-    ctx.stroke();
+  update(dt, particles) {
+    if (!this.alive) return;
+
+    const step = this.speed * dt;
+    this.position.addScaledVector(this.direction, step);
+    this.traveled += step;
+
+    this.group.position.copy(this.position);
+    this.shell.rotation.x += dt * 7;
+    this.shell.rotation.y += dt * 9;
+    if (this.halo) {
+      this.halo.rotation.x += dt * 5;
+      this.halo.rotation.z += dt * 6;
+    }
+
+    this.trailTimer += dt;
+    if (this.trailTimer >= 0.025 && particles) {
+      this.trailTimer = 0;
+      particles.spawnTrail(this.position, this.spell.trailColor, 0.24);
+    }
+
+    if (this.traveled >= this.maxDist || this.position.y <= 0.15) {
+      this.alive = false;
+    }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  textureCache.set(key, tex);
-  return tex;
+  dispose() {
+    this.alive = false;
+    this.scene.remove(this.group);
+    this.group.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+  }
 }
 
-export function createWandMesh(wandData) {
-  const group = new THREE.Group();
-  const length = (wandData.visual && wandData.visual.length) || 1.15;
+```
 
-  const shaftGeo = new THREE.CylinderGeometry(0.032, 0.055, length, 8);
-  const shaftMat = new THREE.MeshStandardMaterial({
-    color: wandData.woodColor || 0x4e2d20,
-    roughness: 0.78,
-    metalness: 0.1
-  });
-  const shaft = new THREE.Mesh(shaftGeo, shaftMat);
-  shaft.position.y = length * 0.5;
-  shaft.castShadow = true;
-  group.add(shaft);
+### `src/entities/Player.js`
 
-  // Decorative collar ring
-  const ringGeo = new THREE.TorusGeometry(0.085, 0.018, 6, 14);
-  const ringMat = new THREE.MeshStandardMaterial({
-    color: 0xd9b36c,
-    roughness: 0.35,
-    metalness: 0.7
-  });
-  const ring = new THREE.Mesh(ringGeo, ringMat);
-  ring.position.y = length - 0.08;
-  ring.rotation.x = Math.PI * 0.5;
-  group.add(ring);
+```javascript
+import * as THREE from 'three';
+import { WANDS } from '../data/wands.js';
+import { SPELLS } from '../data/spells.js';
+import { createMageMesh, createWandMesh } from '../engine/ProceduralAssets.js';
 
-  // Glowing crystal focus tip
-  const crystalGeo = new THREE.OctahedronGeometry(0.11, 0);
-  const crystalMat = new THREE.MeshStandardMaterial({
-    color: wandData.accentColor || 0xffd166,
-    emissive: wandData.color || 0xff6b2b,
-    emissiveIntensity: 1.8,
-    roughness: 0.15,
-    metalness: 0.1
-  });
-  const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-  crystal.position.y = length + 0.1;
-  group.add(crystal);
+export class Player {
+  constructor(scene, wandId = 'embertwig') {
+    this.scene = scene;
+    this.radius = 0.72;
 
-  const tipMarker = new THREE.Object3D();
-  tipMarker.position.set(0, length + 0.18, 0);
-  group.add(tipMarker);
+    this.maxHp = 100;
+    this.hp = 100;
+    this.maxMana = 100;
+    this.mana = 100;
+    this.manaRegenRate = 11.5;
 
-  return { group, crystal, tipMarker };
+    this.moveSpeed = 8.4;
+    this.dodgeSpeed = 18.5;
+    this.dodgeDuration = 0.34;
+    this.dodgeCooldownDuration = 1.1;
+    this.dodgeTimer = 0;
+    this.dodgeCooldown = 0;
+    this.invulnTimer = 0;
+    this.dodgeDir = new THREE.Vector3(0, 0, -1);
+
+    this.primaryCooldown = 0;
+    this.specialCooldown = 0;
+    this.castAnimTimer = 0;
+    this.hitFlashTimer = 0;
+    this.walkCycle = 0;
+    this.alive = true;
+
+    this.wandId = wandId;
+    this.wandLevel = 1;
+    this.wandData = WANDS[wandId] || WANDS.embertwig;
+
+    this.position = new THREE.Vector3(0, 0, 16);
+    this.facingYaw = Math.PI;
+    this._wandTipWorld = new THREE.Vector3();
+
+    this.rig = createMageMesh();
+    this.mesh = this.rig.root;
+    this.mesh.position.copy(this.position);
+    this.scene.add(this.mesh);
+
+    this.wandVisual = null;
+    this.equipWand(wandId, 1);
+
+    // Soft glowing rune light at wand tip
+    this.wandLight = new THREE.PointLight(this.wandData.color, 1.3, 9, 1.6);
+    this.wandLight.position.set(0.45, 1.5, -0.5);
+    this.mesh.add(this.wandLight);
+  }
+
+  equipWand(wandId, level = 1) {
+    this.wandId = wandId;
+    this.wandLevel = level;
+    this.wandData = WANDS[wandId] || WANDS.embertwig;
+
+    while (this.rig.wandMount.children.length > 0) {
+      const c = this.rig.wandMount.children[0];
+      this.rig.wandMount.remove(c);
+    }
+    this.wandVisual = createWandMesh(this.wandData);
+    this.rig.wandMount.add(this.wandVisual.group);
+    if (this.wandLight) {
+      this.wandLight.color.setHex(this.wandData.color);
+    }
+  }
+
+  reset(spawnPos, difficultyConfig) {
+    this.hp = this.maxHp;
+    this.mana = this.maxMana;
+    this.manaRegenRate = 11.5 * (difficultyConfig ? difficultyConfig.manaRegenMult : 1.0);
+    this.dodgeTimer = 0;
+    this.dodgeCooldown = 0;
+    this.invulnTimer = 0;
+    this.primaryCooldown = 0;
+    this.specialCooldown = 0;
+    this.castAnimTimer = 0;
+    this.hitFlashTimer = 0;
+    this.alive = true;
+
+    this.position.set(spawnPos.x, 0, spawnPos.z);
+    this.facingYaw = 0;
+    this.mesh.position.copy(this.position);
+    this.mesh.rotation.set(0, 0, 0);
+    this.mesh.visible = true;
+  }
+
+  getPrimarySpell() {
+    return SPELLS[this.wandData.primarySpellId];
+  }
+
+  getSpecialSpell() {
+    return SPELLS[this.wandData.specialSpellId];
+  }
+
+  getUpgradeStats() {
+    const upgrades = this.wandData.upgrades || [];
+    return upgrades[Math.min(upgrades.length - 1, Math.max(0, this.wandLevel - 1))] || {
+      damageMult: 1.0,
+      manaDiscount: 0
+    };
+  }
+
+  getWandTipPosition() {
+    if (this.wandVisual && this.wandVisual.tipMarker) {
+      this.mesh.updateMatrixWorld(true);
+      this.wandVisual.tipMarker.getWorldPosition(this._wandTipWorld);
+      return this._wandTipWorld.clone();
+    }
+    return new THREE.Vector3(this.position.x, this.position.y + 1.5, this.position.z);
+  }
+
+  tryDodge(moveDir) {
+    if (!this.alive || this.dodgeTimer > 0 || this.dodgeCooldown > 0) return false;
+
+    if (moveDir.lengthSq() > 0.01) {
+      this.dodgeDir.copy(moveDir).normalize();
+    } else {
+      this.dodgeDir.set(-Math.sin(this.facingYaw), 0, -Math.cos(this.facingYaw)).normalize();
+    }
+
+    this.dodgeTimer = this.dodgeDuration;
+    this.dodgeCooldown = this.dodgeCooldownDuration;
+    this.invulnTimer = this.dodgeDuration + 0.08;
+    return true;
+  }
+
+  tryCast(isSpecial) {
+    if (!this.alive || this.dodgeTimer > 0.08) return null;
+
+    const spell = isSpecial ? this.getSpecialSpell() : this.getPrimarySpell();
+    if (!spell) return null;
+
+    const cd = isSpecial ? this.specialCooldown : this.primaryCooldown;
+    if (cd > 0) return null;
+
+    const upg = this.getUpgradeStats();
+    const cost = Math.max(1, Math.round(spell.manaCost * (1 - (upg.manaDiscount || 0))));
+    if (this.mana < cost) return { insufficientMana: true };
+
+    this.mana -= cost;
+    if (isSpecial) {
+      this.specialCooldown = spell.cooldown;
+    } else {
+      this.primaryCooldown = spell.cooldown;
+    }
+    this.castAnimTimer = isSpecial ? 0.34 : 0.18;
+
+    return {
+      spell,
+      damageMult: (this.wandData.baseDamageMult || 1.0) * (upg.damageMult || 1.0)
+    };
+  }
+
+  takeDamage(amount) {
+    if (!this.alive || this.invulnTimer > 0) return false;
+    this.hp = Math.max(0, this.hp - amount);
+    this.invulnTimer = 0.55;
+    this.hitFlashTimer = 0.25;
+    if (this.hp <= 0) {
+      this.alive = false;
+    }
+    return true;
+  }
+
+  update(dt, moveVec, aimPoint, arenaRadius, pillars) {
+    if (!this.alive) return;
+
+    this.mana = Math.min(this.maxMana, this.mana + this.manaRegenRate * dt);
+    this.primaryCooldown = Math.max(0, this.primaryCooldown - dt);
+    this.specialCooldown = Math.max(0, this.specialCooldown - dt);
+    this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    this.castAnimTimer = Math.max(0, this.castAnimTimer - dt);
+    this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+
+    // Horizontal movement or dodge roll
+    if (this.dodgeTimer > 0) {
+      this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
+      const t = 1 - this.dodgeTimer / this.dodgeDuration;
+      this.position.addScaledVector(this.dodgeDir, this.dodgeSpeed * dt);
+      this.facingYaw = Math.atan2(-this.dodgeDir.x, -this.dodgeDir.z);
+      this.mesh.rotation.x = Math.sin(t * Math.PI) * 0.95;
+      this.mesh.position.y = Math.sin(t * Math.PI) * 0.55;
+    } else {
+      this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, 0, 1 - Math.exp(-14 * dt));
+      this.mesh.position.y = 0;
+
+      const moving = moveVec.lengthSq() > 0.002;
+      if (moving) {
+        this.position.addScaledVector(moveVec, this.moveSpeed * dt);
+        this.walkCycle += dt * 11;
+        this.mesh.position.y = Math.abs(Math.sin(this.walkCycle)) * 0.1;
+      }
+
+      if (aimPoint) {
+        const dx = aimPoint.x - this.position.x;
+        const dz = aimPoint.z - this.position.z;
+        if (dx * dx + dz * dz > 0.05) {
+          const targetYaw = Math.atan2(-dx, -dz);
+          let diff = targetYaw - this.facingYaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.facingYaw += diff * (1 - Math.exp(-14 * dt));
+        }
+      }
+    }
+
+    // Clamp to arena boundary
+    const maxR = arenaRadius - this.radius - 0.35;
+    const distSq = this.position.x * this.position.x + this.position.z * this.position.z;
+    if (distSq > maxR * maxR) {
+      const dist = Math.sqrt(distSq);
+      this.position.x = (this.position.x / dist) * maxR;
+      this.position.z = (this.position.z / dist) * maxR;
+    }
+
+    // Resolve pillar collisions
+    for (const p of pillars) {
+      const dx = this.position.x - p.x;
+      const dz = this.position.z - p.z;
+      const minDist = p.radius + this.radius;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minDist * minDist && dSq > 0.0001) {
+        const d = Math.sqrt(dSq);
+        const push = minDist - d;
+        this.position.x += (dx / d) * push;
+        this.position.z += (dz / d) * push;
+      }
+    }
+
+    this.mesh.position.x = this.position.x;
+    this.mesh.position.z = this.position.z;
+    this.mesh.rotation.y = this.facingYaw;
+
+    // Subtle arm, cloak and crystal animations
+    const castRaise = this.castAnimTimer > 0 ? Math.sin((this.castAnimTimer / 0.34) * Math.PI) * 0.95 : 0;
+    this.rig.rightArm.rotation.x = -0.35 - castRaise;
+    this.rig.leftArm.rotation.x = Math.sin(this.walkCycle) * 0.25;
+    this.rig.cloak.rotation.x = 0.18 + (moveVec.lengthSq() > 0.01 ? 0.22 : 0) + Math.sin(this.walkCycle * 0.7) * 0.06;
+
+    if (this.wandVisual && this.wandVisual.crystal) {
+      this.wandVisual.crystal.rotation.y += dt * 2.5;
+      this.wandVisual.crystal.rotation.x += dt * 1.4;
+    }
+
+    // Blink briefly when invulnerable from damage
+    if (this.hitFlashTimer > 0) {
+      this.mesh.visible = Math.floor(this.hitFlashTimer * 28) % 2 === 0;
+    } else {
+      this.mesh.visible = true;
+    }
+  }
 }
 
-export function createMageMesh() {
-  const root = new THREE.Group();
+```
 
-  const robeMat = new THREE.MeshStandardMaterial({
-    color: 0x26294a,
-    roughness: 0.78,
-    metalness: 0.08
-  });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a852,
-    roughness: 0.4,
-    metalness: 0.55
-  });
-  const cloakMat = new THREE.MeshStandardMaterial({
-    color: 0x5c2d73,
-    roughness: 0.72,
-    side: THREE.DoubleSide
-  });
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xe6c09e,
-    roughness: 0.65
-  });
+### `src/entities/Dragon.js`
 
-  // Lower robe skirt
-  const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.15, 10), robeMat);
-  skirt.position.y = 0.58;
-  skirt.castShadow = true;
-  skirt.receiveShadow = true;
-  root.add(skirt);
+```javascript
+import * as THREE from 'three';
+import {
+  createWarningCone,
+  createWarningLine,
+  createWarningRing
+} from '../engine/ProceduralAssets.js';
 
-  // Torso tunic
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.72, 10), robeMat);
-  torso.position.y = 1.24;
-  torso.castShadow = true;
-  root.add(torso);
+export class Dragon {
+  constructor(scene, dragonData, difficultyConfig) {
+    this.scene = scene;
+    this.data = dragonData;
+    this.difficulty = difficultyConfig;
 
-  // Gold belt sash
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.37, 0.11, 10), trimMat);
-  belt.position.y = 1.02;
-  root.add(belt);
+    this.maxHp = Math.round(dragonData.maxHp * difficultyConfig.enemyHpMult);
+    this.hp = this.maxHp;
+    this.alive = true;
 
-  // Shoulder mantle
-  const mantle = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.36, 10), cloakMat);
-  mantle.position.y = 1.54;
-  mantle.castShadow = true;
-  root.add(mantle);
+    this.position = new THREE.Vector3(0, 0, -10);
+    this.facingYaw = 0; // +Z forward in local space
+    this.bodyRadius = dragonData.bodyRadius || 2.6;
 
-  // Flowing back cloak
-  const cloak = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 1.1), cloakMat);
-  cloak.position.set(0, 1.02, 0.31);
-  cloak.rotation.x = 0.18;
-  root.add(cloak);
+    this.currentPhaseIndex = 0;
+    this.phase = dragonData.phases[0];
 
-  // Head + pointed mage hood/hat
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.84, 0);
+    this.state = 'chase'; // chase | telegraph | active | recover | dead
+    this.stateTimer = 0;
+    this.decisionCooldown = 1.4;
+    this.activeAttack = null;
+    this.attackHasDealtDamage = false;
+    this.attackCooldowns = {};
+    this.lungeStart = new THREE.Vector3();
+    this.lungeEnd = new THREE.Vector3();
+    this.meteorTargets = [];
+    this.telegraphVisuals = [];
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), skinMat);
-  head.castShadow = true;
-  headGroup.add(head);
+    this.burnTimer = 0;
+    this.burnDps = 0;
+    this.burnTickAccum = 0;
 
-  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.48, 0.05, 12), robeMat);
-  hatBrim.position.y = 0.16;
-  hatBrim.castShadow = true;
-  headGroup.add(hatBrim);
+    this.hitFlashTimer = 0;
+    this.animTime = 0;
+    this.wingPhase = 0;
+    this.warningText = '';
 
-  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.62, 10), robeMat);
-  hatCone.position.set(0, 0.45, 0.04);
-  hatCone.rotation.x = -0.18;
-  hatCone.castShadow = true;
-  headGroup.add(hatCone);
+    this.parts = {};
+    this.flashMaterials = [];
+    this.mesh = this._buildDragonModel(dragonData.colors);
+    this.mesh.position.copy(this.position);
+    this.scene.add(this.mesh);
+  }
 
-  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.06, 10), trimMat);
-  hatBand.position.y = 0.2;
-  headGroup.add(hatBand);
+  _buildDragonModel(colors) {
+    const root = new THREE.Group();
 
-  root.add(headGroup);
-
-  // Arms
-  const armGeo = new THREE.CapsuleGeometry(0.09, 0.45, 4, 8);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.42, 1.48, 0);
-  const leftMesh = new THREE.Mesh(armGeo, robeMat);
-  leftMesh.position.y = -0.22;
-  leftMesh.castShadow = true;
-  leftArm.add(leftMesh);
-  root.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.42, 1.48, 0);
-  const rightMesh = new THREE.Mesh(armGeo, robeMat);
-  rightMesh.position.y = -0.22;
-  rightMesh.castShadow = true;
-  rightArm.add(rightMesh);
-
-  const wandMount = new THREE.Group();
-  wandMount.position.set(0, -0.45, -0.12);
-  wandMount.rotation.x = -Math.PI * 0.42;
-  rightArm.add(wandMount);
-  root.add(rightArm);
-
-  return {
-    root,
-    headGroup,
-    leftArm,
-    rightArm,
-    wandMount,
-    cloak
-  };
-}
-
-export function createRunePillar(height = 5.4, radius = 1.4, runeColor = 0xb774ff) {
-  const group = new THREE.Group();
-  const stoneTex = createStoneTexture();
-
-  const stoneMat = new THREE.MeshStandardMaterial({
-    map: stoneTex,
-    roughness: 0.88,
-    metalness: 0.08
-  });
-
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.15, radius * 1.25, 0.8, 7), stoneMat);
-  base.position.y = 0.4;
-  base.castShadow = true;
-  base.receiveShadow = true;
-  group.add(base);
-
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.86, radius, height - 1.2, 7), stoneMat);
-  shaft.position.y = height * 0.5 + 0.1;
-  shaft.castShadow = true;
-  shaft.receiveShadow = true;
-  group.add(shaft);
-
-  // Glowing carved rune band
-  const runeBand = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius * 0.93, radius * 0.94, 0.42, 7),
-    new THREE.MeshStandardMaterial({
-      color: runeColor,
-      emissive: runeColor,
-      emissiveIntensity: 1.5,
-      roughness: 0.25
-    })
-  );
-  runeBand.position.y = height * 0.62;
-  group.add(runeBand);
-
-  // Floating crystal cap
-  const cap = new THREE.Mesh(
-    new THREE.OctahedronGeometry(radius * 0.45, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: runeColor,
-      emissiveIntensity: 1.4,
+    const primaryMat = new THREE.MeshStandardMaterial({
+      color: colors.primary,
+      roughness: 0.65,
+      metalness: 0.12
+    });
+    const secondaryMat = new THREE.MeshStandardMaterial({
+      color: colors.secondary,
+      roughness: 0.72,
+      metalness: 0.1
+    });
+    const bellyMat = new THREE.MeshStandardMaterial({
+      color: colors.belly,
+      roughness: 0.78
+    });
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: colors.wingMembrane,
+      emissive: colors.runeGlow,
+      emissiveIntensity: 0.25,
+      roughness: 0.55,
+      side: THREE.DoubleSide
+    });
+    const hornMat = new THREE.MeshStandardMaterial({
+      color: colors.horns,
+      roughness: 0.55,
+      metalness: 0.18
+    });
+    const runeMat = new THREE.MeshStandardMaterial({
+      color: 0xf7dcff,
+      emissive: colors.runeGlow,
+      emissiveIntensity: 1.9,
       roughness: 0.2
-    })
-  );
-  cap.position.y = height + 0.35;
-  group.add(cap);
+    });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: colors.eyes });
 
-  return { group, cap };
+    this.flashMaterials = [primaryMat, secondaryMat, bellyMat];
+    this.runeMat = runeMat;
+
+    // Main hovering body pivot
+    const bodyPivot = new THREE.Group();
+    bodyPivot.position.y = 2.4;
+    root.add(bodyPivot);
+    this.parts.bodyPivot = bodyPivot;
+
+    // Torso
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(1.15, 2.3, 6, 12), primaryMat);
+    torso.rotation.x = Math.PI * 0.5;
+    torso.castShadow = true;
+    bodyPivot.add(torso);
+
+    // Underbelly armour
+    const belly = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.55, 2.6), bellyMat);
+    belly.position.set(0, -0.78, 0.1);
+    bodyPivot.add(belly);
+
+    // Corrupted Elder Rune shard embedded in chest
+    const chestRune = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), runeMat);
+    chestRune.position.set(0, 0.12, 1.55);
+    chestRune.scale.set(0.85, 1.25, 0.6);
+    bodyPivot.add(chestRune);
+    this.parts.chestRune = chestRune;
+
+    // Dorsal thorn spikes along spine
+    for (let i = 0; i < 5; i++) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.95, 5), hornMat);
+      spike.position.set(0, 1.15, 1.0 - i * 0.65);
+      spike.rotation.x = -0.35;
+      bodyPivot.add(spike);
+    }
+
+    // Neck + Head
+    const neckGroup = new THREE.Group();
+    neckGroup.position.set(0, 0.55, 1.75);
+    bodyPivot.add(neckGroup);
+    this.parts.neckGroup = neckGroup;
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.72, 1.85, 8), primaryMat);
+    neck.position.set(0, 0.55, 0.65);
+    neck.rotation.x = 0.72;
+    neck.castShadow = true;
+    neckGroup.add(neck);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.15, 1.45);
+    neckGroup.add(headGroup);
+    this.parts.headGroup = headGroup;
+
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 1.55), secondaryMat);
+    skull.castShadow = true;
+    headGroup.add(skull);
+
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.52, 1.2), primaryMat);
+    snout.position.set(0, -0.1, 1.12);
+    headGroup.add(snout);
+
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.26, 1.15), bellyMat);
+    jaw.position.set(0, -0.42, 0.9);
+    headGroup.add(jaw);
+    this.parts.jaw = jaw;
+
+    // Glowing eyes
+    const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), eyeMat);
+    leftEye.position.set(-0.46, 0.16, 0.58);
+    const rightEye = leftEye.clone();
+    rightEye.position.x = 0.46;
+    headGroup.add(leftEye, rightEye);
+
+    // Swept thorn crown horns
+    for (const side of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.65, 6), hornMat);
+      horn.position.set(side * 0.48, 0.62, -0.45);
+      horn.rotation.x = -0.82;
+      horn.rotation.z = side * -0.28;
+      headGroup.add(horn);
+    }
+
+    // Articulated Wings
+    const buildWing = (side) => {
+      const wingPivot = new THREE.Group();
+      wingPivot.position.set(side * 1.05, 0.55, 0.4);
+
+      const armBone = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 3.2, 6), secondaryMat);
+      armBone.rotation.z = side * -Math.PI * 0.42;
+      armBone.position.set(side * 1.45, 0.35, -0.15);
+      wingPivot.add(armBone);
+
+      // Wing membrane shape
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.lineTo(side * 3.1, 0.75);
+      shape.lineTo(side * 5.2, -0.35);
+      shape.lineTo(side * 3.4, -2.55);
+      shape.lineTo(side * 1.6, -2.15);
+      shape.lineTo(0, -1.65);
+      shape.closePath();
+
+      const memGeo = new THREE.ShapeGeometry(shape);
+      memGeo.rotateX(-Math.PI * 0.5);
+      const membrane = new THREE.Mesh(memGeo, wingMat);
+      membrane.position.set(0, 0.25, 0.3);
+      membrane.castShadow = true;
+      wingPivot.add(membrane);
+
+      // Glowing wing rune vein
+      const vein = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 0.12), runeMat);
+      vein.position.set(side * 2.1, 0.3, -0.4);
+      vein.rotation.y = side * -0.25;
+      wingPivot.add(vein);
+
+      return wingPivot;
+    };
+
+    this.parts.leftWing = buildWing(-1);
+    this.parts.rightWing = buildWing(1);
+    bodyPivot.add(this.parts.leftWing, this.parts.rightWing);
+
+    // Legs
+    for (const side of [-1, 1]) {
+      for (const zOff of [-1.05, 0.95]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 1.8, 7), secondaryMat);
+        leg.position.set(side * 0.92, -1.2, zOff);
+        leg.castShadow = true;
+        bodyPivot.add(leg);
+      }
+    }
+
+    // Segmented Tail
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, -0.1, -1.75);
+    bodyPivot.add(tailPivot);
+    this.parts.tailPivot = tailPivot;
+
+    const tailSegments = [];
+    let parent = tailPivot;
+    for (let i = 0; i < 4; i++) {
+      const segGroup = new THREE.Group();
+      segGroup.position.set(0, 0, i === 0 ? 0 : -1.25);
+      const radiusTop = 0.55 - i * 0.1;
+      const radiusBot = Math.max(0.12, radiusTop - 0.12);
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(radiusBot, radiusTop, 1.35, 7),
+        i % 2 === 0 ? primaryMat : secondaryMat
+      );
+      seg.rotation.x = Math.PI * 0.5;
+      seg.position.z = -0.62;
+      seg.castShadow = true;
+      segGroup.add(seg);
+
+      if (i === 3) {
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.15, 5), runeMat);
+        tip.rotation.x = -Math.PI * 0.5;
+        tip.position.z = -1.55;
+        segGroup.add(tip);
+      }
+
+      parent.add(segGroup);
+      tailSegments.push(segGroup);
+      parent = segGroup;
+    }
+    this.parts.tailSegments = tailSegments;
+
+    // Subtle dragon aura light
+    this.auraLight = new THREE.PointLight(colors.runeGlow, 1.8, 16, 1.5);
+    this.auraLight.position.set(0, 3.0, 1.2);
+    root.add(this.auraLight);
+
+    return root;
+  }
+
+  reset(spawnPos, difficultyConfig) {
+    this.clearTelegraphs();
+    this.difficulty = difficultyConfig;
+    this.maxHp = Math.round(this.data.maxHp * difficultyConfig.enemyHpMult);
+    this.hp = this.maxHp;
+    this.alive = true;
+
+    this.currentPhaseIndex = 0;
+    this.phase = this.data.phases[0];
+    this.state = 'chase';
+    this.stateTimer = 0;
+    this.decisionCooldown = 1.6;
+    this.activeAttack = null;
+    this.attackHasDealtDamage = false;
+    this.attackCooldowns = {};
+    this.warningText = '';
+    this.burnTimer = 0;
+    this.burnDps = 0;
+    this.hitFlashTimer = 0;
+
+    this.position.set(spawnPos.x, 0, spawnPos.z);
+    this.facingYaw = 0;
+    this.mesh.position.copy(this.position);
+    this.mesh.rotation.set(0, this.facingYaw, 0);
+    this.mesh.scale.setScalar(this.data.scale || 1.0);
+    this.mesh.visible = true;
+  }
+
+  getHitCenter() {
+    return new THREE.Vector3(this.position.x, this.position.y + 2.5, this.position.z);
+  }
+
+  takeDamage(rawAmount, element = 'fire', statusEffect = null) {
+    if (!this.alive) return { dealt: 0, isWeakness: false, isResistance: false, phaseChanged: false };
+
+    let mult = 1.0;
+    let isWeakness = false;
+    let isResistance = false;
+    if (element && element === this.data.weakness) {
+      mult = this.data.weaknessMult || 1.35;
+      isWeakness = true;
+    } else if (element && element === this.data.resistance) {
+      mult = this.data.resistanceMult || 0.65;
+      isResistance = true;
+    }
+
+    const dealt = Math.max(1, Math.round(rawAmount * mult));
+    this.hp = Math.max(0, this.hp - dealt);
+    this.hitFlashTimer = 0.14;
+
+    if (statusEffect && statusEffect.type === 'burn') {
+      this.burnTimer = Math.max(this.burnTimer, statusEffect.duration);
+      this.burnDps = Math.max(this.burnDps, statusEffect.dps * mult);
+    }
+
+    let phaseChanged = false;
+    const hpRatio = this.hp / Math.max(1, this.maxHp);
+    if (
+      this.currentPhaseIndex + 1 < this.data.phases.length &&
+      hpRatio <= this.data.phases[this.currentPhaseIndex + 1].hpThreshold &&
+      this.hp > 0
+    ) {
+      this.currentPhaseIndex += 1;
+      this.phase = this.data.phases[this.currentPhaseIndex];
+      phaseChanged = true;
+    }
+
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.state = 'dead';
+      this.warningText = '';
+      this.clearTelegraphs();
+    }
+
+    return { dealt, isWeakness, isResistance, phaseChanged };
+  }
+
+  clearTelegraphs() {
+    for (const v of this.telegraphVisuals) {
+      this.scene.remove(v.group);
+      v.group.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+      });
+    }
+    this.telegraphVisuals = [];
+  }
+
+  _selectAttack(distToPlayer) {
+    const candidates = [];
+    for (const atk of Object.values(this.data.attacks)) {
+      const cd = this.attackCooldowns[atk.id] || 0;
+      if (cd > 0) continue;
+      if (distToPlayer >= atk.minRange && distToPlayer <= atk.maxRange) {
+        candidates.push(atk);
+      }
+    }
+    if (candidates.length === 0) return null;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  _beginAttack(atk, playerPos, arenaRadius, callbacks) {
+    this.activeAttack = atk;
+    this.attackHasDealtDamage = false;
+    this.state = 'telegraph';
+    this.stateTimer = Math.max(0.45, atk.telegraphTime + this.difficulty.telegraphBonus);
+    this.warningText = atk.label;
+    this.clearTelegraphs();
+
+    if (callbacks.onTelegraph) callbacks.onTelegraph(atk);
+
+    if (atk.type === 'cone') {
+      const cone = createWarningCone(atk.maxRange, atk.coneAngle, atk.warningColor);
+      cone.group.position.set(this.position.x, 0.1, this.position.z);
+      cone.group.rotation.y = this.facingYaw;
+      this.scene.add(cone.group);
+      this.telegraphVisuals.push({ ...cone, kind: 'cone' });
+    } else if (atk.type === 'ring') {
+      const ring = createWarningRing(atk.radius, atk.warningColor);
+      ring.group.position.set(this.position.x, 0.1, this.position.z);
+      this.scene.add(ring.group);
+      this.telegraphVisuals.push({ ...ring, kind: 'ring' });
+    } else if (atk.type === 'lunge') {
+      const dir = new THREE.Vector3(Math.sin(this.facingYaw), 0, Math.cos(this.facingYaw)).normalize();
+      this.lungeStart.copy(this.position);
+      this.lungeEnd.copy(this.position).addScaledVector(dir, atk.lungeDistance);
+      const maxR = arenaRadius - this.bodyRadius - 1.0;
+      if (this.lungeEnd.length() > maxR) {
+        this.lungeEnd.setLength(maxR);
+      }
+      const dist = this.lungeStart.distanceTo(this.lungeEnd);
+      const line = createWarningLine(dist, atk.hitWidth, atk.warningColor);
+      line.group.position.set(this.position.x, 0.1, this.position.z);
+      line.group.rotation.y = this.facingYaw;
+      this.scene.add(line.group);
+      this.telegraphVisuals.push({ ...line, kind: 'line' });
+    } else if (atk.type === 'meteors') {
+      this.meteorTargets = [];
+      const count = this.phase.meteorCount || 2;
+      for (let i = 0; i < count; i++) {
+        const target = new THREE.Vector3();
+        if (i === 0) {
+          target.set(playerPos.x, 0, playerPos.z);
+        } else {
+          const angle = Math.random() * Math.PI * 2;
+          const dist = 4.5 + Math.random() * 8.5;
+          target.set(playerPos.x + Math.cos(angle) * dist, 0, playerPos.z + Math.sin(angle) * dist);
+        }
+        const maxR = arenaRadius - atk.radius - 0.5;
+        if (target.length() > maxR) target.setLength(maxR);
+        this.meteorTargets.push(target);
+
+        const ring = createWarningRing(atk.radius, atk.warningColor);
+        ring.group.position.set(target.x, 0.1, target.z);
+        this.scene.add(ring.group);
+        this.telegraphVisuals.push({ ...ring, kind: 'ring' });
+      }
+    }
+  }
+
+  _resolveAttackDamage(atk, player, callbacks) {
+    const damage = Math.round(atk.damage * this.difficulty.enemyDamageMult);
+
+    if (atk.type === 'ring') {
+      const dist = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
+      if (dist <= atk.radius + player.radius * 0.4) {
+        callbacks.onHitPlayer(damage, atk);
+      }
+    } else if (atk.type === 'cone') {
+      const dx = player.position.x - this.position.x;
+      const dz = player.position.z - this.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= atk.maxRange + 0.4) {
+        const fwdX = Math.sin(this.facingYaw);
+        const fwdZ = Math.cos(this.facingYaw);
+        const dot = (dx * fwdX + dz * fwdZ) / Math.max(0.001, dist);
+        if (Math.acos(THREE.MathUtils.clamp(dot, -1, 1)) <= atk.coneAngle) {
+          callbacks.onHitPlayer(damage, atk);
+        }
+      }
+    } else if (atk.type === 'meteors') {
+      for (const m of this.meteorTargets) {
+        const dist = Math.hypot(player.position.x - m.x, player.position.z - m.z);
+        if (dist <= atk.radius + player.radius * 0.35) {
+          callbacks.onHitPlayer(damage, atk);
+          break;
+        }
+      }
+    } else if (atk.type === 'lunge') {
+      const dist = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
+      if (dist <= this.bodyRadius + player.radius + 0.55) {
+        callbacks.onHitPlayer(damage, atk);
+      }
+    }
+  }
+
+  update(dt, player, arenaRadius, particles, callbacks) {
+    this.animTime += dt;
+
+    // Handle defeat animation
+    if (!this.alive) {
+      this.mesh.position.y = THREE.MathUtils.lerp(this.mesh.position.y, -0.7, 1 - Math.exp(-3 * dt));
+      this.parts.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.parts.bodyPivot.rotation.z, 0.55, 1 - Math.exp(-3 * dt));
+      return;
+    }
+
+    // Burn damage over time
+    if (this.burnTimer > 0) {
+      this.burnTimer = Math.max(0, this.burnTimer - dt);
+      this.burnTickAccum += dt;
+      if (this.burnTickAccum >= 0.5) {
+        this.burnTickAccum -= 0.5;
+        const tickDmg = this.burnDps * 0.5;
+        const res = this.takeDamage(tickDmg, 'burn_dot');
+        if (particles) {
+          particles.spawnBurst(this.getHitCenter(), {
+            count: 5,
+            color: 0xff6b2b,
+            secondaryColor: 0xffd166,
+            speed: 2.5,
+            upward: 2.5,
+            life: 0.45,
+            gravity: 0
+          });
+        }
+        if (res.phaseChanged && callbacks.onPhaseShift) {
+          callbacks.onPhaseShift(this.phase);
+        }
+        if (!this.alive) return;
+      }
+    }
+
+    // Cooldown ticks
+    for (const key of Object.keys(this.attackCooldowns)) {
+      this.attackCooldowns[key] = Math.max(0, this.attackCooldowns[key] - dt);
+    }
+    this.decisionCooldown = Math.max(0, this.decisionCooldown - dt);
+
+    const dx = player.position.x - this.position.x;
+    const dz = player.position.z - this.position.z;
+    const distToPlayer = Math.hypot(dx, dz);
+    const desiredYaw = Math.atan2(dx, dz);
+
+    const turnTowardPlayer = (speedMult = 1.0) => {
+      let diff = desiredYaw - this.facingYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const maxTurn = this.data.turnSpeed * this.phase.speedMult * speedMult * dt;
+      this.facingYaw += THREE.MathUtils.clamp(diff, -maxTurn, maxTurn);
+    };
+
+    if (this.state === 'chase') {
+      turnTowardPlayer(1.0);
+      const desiredRange = 9.0;
+      const moveSpd = this.data.moveSpeed * this.phase.speedMult;
+      if (distToPlayer > desiredRange) {
+        this.position.x += Math.sin(this.facingYaw) * moveSpd * dt;
+        this.position.z += Math.cos(this.facingYaw) * moveSpd * dt;
+      } else if (distToPlayer < 4.5) {
+        this.position.x -= Math.sin(this.facingYaw) * moveSpd * 0.45 * dt;
+        this.position.z -= Math.cos(this.facingYaw) * moveSpd * 0.45 * dt;
+      } else {
+        // Gentle strafe orbit
+        const strafe = this.currentPhaseIndex > 0 ? 0.55 : 0.35;
+        this.position.x += Math.cos(this.facingYaw) * moveSpd * strafe * dt;
+        this.position.z -= Math.sin(this.facingYaw) * moveSpd * strafe * dt;
+      }
+
+      if (this.decisionCooldown <= 0 && player.alive) {
+        const chosen = this._selectAttack(distToPlayer);
+        if (chosen) {
+          this._beginAttack(chosen, player.position, arenaRadius, callbacks);
+        } else {
+          this.decisionCooldown = 0.5;
+        }
+      }
+    } else if (this.state === 'telegraph') {
+      const atk = this.activeAttack;
+      const totalTime = Math.max(0.45, atk.telegraphTime + this.difficulty.telegraphBonus);
+      this.stateTimer -= dt;
+      const progress = THREE.MathUtils.clamp(1 - this.stateTimer / totalTime, 0.05, 1.0);
+
+      // Slowly track during early cone/lunge telegraph only
+      if ((atk.type === 'cone' || atk.type === 'lunge') && progress < 0.35) {
+        turnTowardPlayer(0.45);
+        for (const v of this.telegraphVisuals) {
+          v.group.rotation.y = this.facingYaw;
+        }
+      }
+
+      for (const v of this.telegraphVisuals) {
+        if (v.kind === 'line') {
+          v.progress.scale.set(1, 1, progress);
+        } else {
+          v.progress.scale.set(progress, 1, progress);
+        }
+      }
+
+      if (this.stateTimer <= 0) {
+        this.state = 'active';
+        this.stateTimer = atk.activeTime;
+        this.attackHasDealtDamage = false;
+        this.clearTelegraphs();
+        if (callbacks.onAttackExecute) callbacks.onAttackExecute(atk, this);
+
+        // Visual bursts for attack execution
+        if (particles) {
+          if (atk.type === 'meteors') {
+            for (const m of this.meteorTargets) {
+              particles.spawnBurst(new THREE.Vector3(m.x, 0.6, m.z), {
+                count: 28,
+                color: atk.warningColor,
+                secondaryColor: 0x62e388,
+                speed: 7.5,
+                upward: 4.5,
+                life: 0.7
+              });
+            }
+          } else if (atk.type === 'ring') {
+            for (let i = 0; i < 12; i++) {
+              const a = (i / 12) * Math.PI * 2;
+              particles.spawnBurst(
+                new THREE.Vector3(
+                  this.position.x + Math.cos(a) * (atk.radius * 0.65),
+                  0.8,
+                  this.position.z + Math.sin(a) * (atk.radius * 0.65)
+                ),
+                { count: 5, color: atk.warningColor, speed: 5, upward: 2, life: 0.45 }
+              );
+            }
+          } else if (atk.type === 'cone') {
+            const fwd = new THREE.Vector3(Math.sin(this.facingYaw), 0, Math.cos(this.facingYaw));
+            for (let d = 3; d <= atk.maxRange; d += 3) {
+              const p = this.position.clone().addScaledVector(fwd, d);
+              p.y = 1.4;
+              particles.spawnBurst(p, {
+                count: 8,
+                color: atk.warningColor,
+                secondaryColor: 0x45d678,
+                speed: 4.8,
+                upward: 1.5,
+                life: 0.55
+              });
+            }
+          }
+        }
+      }
+    } else if (this.state === 'active') {
+      const atk = this.activeAttack;
+      this.stateTimer -= dt;
+
+      if (atk.type === 'lunge') {
+        const t = THREE.MathUtils.clamp(1 - this.stateTimer / Math.max(0.05, atk.activeTime), 0, 1);
+        this.position.lerpVectors(this.lungeStart, this.lungeEnd, t);
+        if (!this.attackHasDealtDamage) {
+          const dist = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
+          if (dist <= this.bodyRadius + player.radius + 0.55) {
+            this.attackHasDealtDamage = true;
+            this._resolveAttackDamage(atk, player, callbacks);
+          }
+        }
+      } else if (!this.attackHasDealtDamage) {
+        this.attackHasDealtDamage = true;
+        this._resolveAttackDamage(atk, player, callbacks);
+      }
+
+      if (this.stateTimer <= 0) {
+        this.attackCooldowns[atk.id] = atk.cooldown * this.phase.cooldownMult;
+        this.state = 'recover';
+        this.stateTimer = 0.72 * this.phase.cooldownMult;
+        this.warningText = '';
+      }
+    } else if (this.state === 'recover') {
+      this.stateTimer -= dt;
+      turnTowardPlayer(0.6);
+      if (this.stateTimer <= 0) {
+        this.state = 'chase';
+        this.activeAttack = null;
+        this.decisionCooldown = (0.95 + Math.random() * 0.65) * this.phase.cooldownMult;
+      }
+    }
+
+    // Keep dragon inside arena
+    const maxR = arenaRadius - this.bodyRadius - 0.8;
+    const len = Math.hypot(this.position.x, this.position.z);
+    if (len > maxR) {
+      this.position.x = (this.position.x / len) * maxR;
+      this.position.z = (this.position.z / len) * maxR;
+    }
+
+    this.mesh.position.set(this.position.x, 0, this.position.z);
+    this.mesh.rotation.y = this.facingYaw;
+
+    // Wing flap, hover bob, jaw & tail wave animations
+    const flapSpeed = this.state === 'telegraph' ? 7.8 : this.currentPhaseIndex > 0 ? 5.6 : 4.2;
+    this.wingPhase += dt * flapSpeed;
+    const flapAngle = Math.sin(this.wingPhase) * 0.52;
+    this.parts.leftWing.rotation.z = flapAngle + 0.16;
+    this.parts.rightWing.rotation.z = -flapAngle - 0.16;
+
+    this.parts.bodyPivot.position.y = 2.4 + Math.sin(this.wingPhase - 0.8) * 0.32;
+    this.parts.bodyPivot.rotation.x = this.state === 'telegraph' ? -0.18 : 0.04;
+    this.parts.jaw.rotation.x = this.state === 'telegraph' || this.state === 'active' ? 0.45 : 0.08;
+    this.parts.chestRune.rotation.y += dt * (this.currentPhaseIndex > 0 ? 3.5 : 1.6);
+
+    for (let i = 0; i < this.parts.tailSegments.length; i++) {
+      this.parts.tailSegments[i].rotation.y = Math.sin(this.animTime * 3.8 - i * 0.7) * 0.24;
+    }
+
+    // Hit flash feedback
+    if (this.hitFlashTimer > 0) {
+      this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+      const intensity = this.hitFlashTimer > 0 ? 0.75 : 0;
+      for (const m of this.flashMaterials) {
+        m.emissive.setHex(0xff8c42);
+        m.emissiveIntensity = intensity;
+      }
+    } else {
+      for (const m of this.flashMaterials) {
+        m.emissiveIntensity = 0;
+      }
+    }
+
+    // Phase 2 rune glow pulse
+    if (this.runeMat) {
+      const baseGlow = this.currentPhaseIndex > 0 ? 2.6 : 1.7;
+      this.runeMat.emissiveIntensity = baseGlow + Math.sin(this.animTime * 5) * 0.5;
+    }
+  }
+
+  dispose() {
+    this.clearTelegraphs();
+    this.scene.remove(this.mesh);
+    this.mesh.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) obj.material.dispose();
+    });
+  }
 }
 
-export function createWarningRing(radius, color = 0xff6b57) {
-  const group = new THREE.Group();
+```
 
-  const fillGeo = new THREE.CircleGeometry(radius, 36);
-  fillGeo.rotateX(-Math.PI * 0.5);
-  const fillMat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  const fill = new THREE.Mesh(fillGeo, fillMat);
+### `src/engine/GameEngine.js`
 
-  const borderGeo = new THREE.RingGeometry(Math.max(0.1, radius - 0.22), radius, 36);
-  borderGeo.rotateX(-Math.PI * 0.5);
-  const borderMat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  const border = new THREE.Mesh(borderGeo, borderMat);
+```javascript
+import * as THREE from 'three';
+import { BIOMES, DIFFICULTIES, LEVELS } from '../data/levels.js';
+import { DRAGONS } from '../data/dragons.js';
+import { getPresetConfig } from './GraphicsSettings.js';
+import { Renderer } from './Renderer.js';
+import { CameraRig } from './CameraRig.js';
+import { InputManager } from './InputManager.js';
+import { ParticleSystem } from './ParticleSystem.js';
+import { ArenaBuilder } from '../world/ArenaBuilder.js';
+import { Player } from '../entities/Player.js';
+import { Dragon } from '../entities/Dragon.js';
+import { Projectile } from '../entities/Projectile.js';
 
-  // Expanding progress ring
-  const progGeo = new THREE.CircleGeometry(radius, 36);
-  progGeo.rotateX(-Math.PI * 0.5);
-  const progMat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  const progress = new THREE.Mesh(progGeo, progMat);
-  progress.scale.set(0.05, 1, 0.05);
+export class GameEngine {
+  constructor({ canvas, audio, saveManager, saveState, ui }) {
+    this.canvas = canvas;
+    this.audio = audio;
+    this.saveManager = saveManager;
+    this.saveState = saveState;
+    this.ui = ui;
 
-  group.add(fill, border, progress);
-  group.position.y = 0.08;
-  return { group, progress, fillMat, borderMat };
+    this.presetConfig = getPresetConfig(saveState.settings.graphicsPreset);
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(
+      54,
+      Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
+      0.2,
+      this.presetConfig.drawDistance
+    );
+
+    this.renderer = new Renderer(canvas, this.scene, this.camera, this.presetConfig);
+    this.cameraRig = new CameraRig(this.camera);
+    this.cameraRig.setScreenShakeEnabled(saveState.settings.screenShake);
+
+    this.input = new InputManager(canvas);
+    this.particles = new ParticleSystem(this.scene, this.presetConfig);
+    this.arena = new ArenaBuilder(this.scene);
+
+    this.player = new Player(this.scene, saveState.player.equippedWand);
+    this.dragon = null;
+    this.projectiles = [];
+
+    this.mode = 'menu'; // menu | playing | paused | ended
+    this.currentLevel = LEVELS.forest_boss_1;
+    this.currentBiome = BIOMES[this.currentLevel.biomeId];
+    this.difficulty = DIFFICULTIES[saveState.difficulty] || DIFFICULTIES.normal;
+
+    this.lockOnEnabled = true;
+    this.elapsed = 0;
+    this.runTime = 0;
+    this.damageDealtTotal = 0;
+    this.ambientTimer = 0;
+
+    this._lastFrameTime = performance.now();
+    this._rafId = null;
+    this._moveVec = new THREE.Vector3();
+
+    this._loadLevel(this.currentLevel.id);
+
+    window.addEventListener('resize', () => this.renderer.resize());
+  }
+
+  _loadLevel(levelId) {
+    this._clearProjectiles();
+    if (this.dragon) {
+      this.dragon.dispose();
+      this.dragon = null;
+    }
+
+    this.currentLevel = LEVELS[levelId] || LEVELS.forest_boss_1;
+    this.currentBiome = BIOMES[this.currentLevel.biomeId];
+    this.difficulty = DIFFICULTIES[this.saveState.difficulty] || DIFFICULTIES.normal;
+
+    this.arena.build(this.currentLevel, this.currentBiome, this.presetConfig);
+    this.particles.clear();
+
+    this.player.equipWand(
+      this.saveState.player.equippedWand,
+      this.saveState.player.wandLevels[this.saveState.player.equippedWand] || 1
+    );
+    this.player.reset(this.currentLevel.playerSpawn, this.difficulty);
+
+    const dragonData = DRAGONS[this.currentLevel.dragonId];
+    this.dragon = new Dragon(this.scene, dragonData, this.difficulty);
+    this.dragon.reset(this.currentLevel.dragonSpawn, this.difficulty);
+
+    this.runTime = 0;
+    this.damageDealtTotal = 0;
+    this.lockOnEnabled = true;
+
+    this.cameraRig.snapTo(this.player.position, this.dragon.position);
+    this.ui.syncLevelHeader(this.currentLevel, this.dragon);
+  }
+
+  startRun(levelId = 'forest_boss_1') {
+    this.audio.unlock();
+    this.audio.startAmbient();
+    this.saveState.hasStarted = true;
+    this.saveState.progress.currentLevelId = levelId;
+    this.saveManager.save(this.saveState);
+
+    this._loadLevel(levelId);
+    this.mode = 'playing';
+    this.input.setGameplayActive(true);
+    this.input.updateTouchVisibility(this.saveState.settings.forceTouchControls);
+    this.ui.showGameplayHud();
+    this.ui.showToast('Embertwig ready · Sylvaris is weak to Fire!');
+    this.audio.playDragonRoar();
+  }
+
+  restartRun() {
+    this.startRun(this.currentLevel.id);
+  }
+
+  pause() {
+    if (this.mode !== 'playing') return;
+    this.mode = 'paused';
+    this.input.setGameplayActive(false);
+    this.ui.showPauseMenu();
+  }
+
+  resume() {
+    if (this.mode !== 'paused') return;
+    this.mode = 'playing';
+    this.input.setGameplayActive(true);
+    this.ui.hidePauseMenu();
+  }
+
+  returnToMenu() {
+    this.mode = 'menu';
+    this.input.setGameplayActive(false);
+    this.audio.stopAmbient();
+    this._loadLevel(this.currentLevel.id);
+    this.ui.showMainMenu(this.saveState);
+  }
+
+  applyGraphicsPreset(presetId) {
+    this.saveState.settings.graphicsPreset = presetId;
+    this.presetConfig = getPresetConfig(presetId);
+
+    this.renderer.applyPreset(this.presetConfig);
+    this.arena.applyPreset(this.presetConfig);
+    this.particles.applyPreset(this.presetConfig);
+    this.saveManager.save(this.saveState);
+  }
+
+  applyDifficulty(diffId) {
+    if (!DIFFICULTIES[diffId]) return;
+    this.saveState.difficulty = diffId;
+    this.difficulty = DIFFICULTIES[diffId];
+    this.saveManager.save(this.saveState);
+  }
+
+  applySettingsPatch(patch) {
+    Object.assign(this.saveState.settings, patch);
+    if (typeof patch.volume === 'number') {
+      this.audio.setVolume(patch.volume);
+    }
+    if (typeof patch.screenShake === 'boolean') {
+      this.cameraRig.setScreenShakeEnabled(patch.screenShake);
+    }
+    if (typeof patch.forceTouchControls === 'boolean') {
+      this.input.updateTouchVisibility(patch.forceTouchControls);
+    }
+    this.saveManager.save(this.saveState);
+  }
+
+  resetSave() {
+    this.saveState = this.saveManager.reset(true, this.saveState);
+    this.difficulty = DIFFICULTIES[this.saveState.difficulty] || DIFFICULTIES.normal;
+    this.ui.syncSettingsUi(this.saveState);
+    this.ui.showToast('Saved progress cleared.');
+    this.returnToMenu();
+  }
+
+  toggleLockOn() {
+    this.lockOnEnabled = !this.lockOnEnabled;
+    this.audio.playUiClick();
+    this.ui.showToast(this.lockOnEnabled ? 'Target Lock: ON' : 'Target Lock: OFF');
+  }
+
+  startLoop() {
+    this._lastFrameTime = performance.now();
+    const tick = (now) => {
+      this._rafId = requestAnimationFrame(tick);
+      const dt = Math.min(0.05, Math.max(0.001, (now - this._lastFrameTime) / 1000));
+      this._lastFrameTime = now;
+      this._update(dt);
+      this.renderer.render(dt);
+    };
+    this._rafId = requestAnimationFrame(tick);
+  }
+
+  _update(dt) {
+    this.elapsed += dt;
+    const actions = this.input.consumeFrameActions();
+
+    if (actions.pausePressed) {
+      if (this.mode === 'playing') {
+        this.pause();
+        return;
+      }
+      if (this.mode === 'paused') {
+        this.resume();
+        return;
+      }
+    }
+
+    // Always animate forest atmosphere and particles softly in menu
+    this.arena.update(dt, this.elapsed);
+    this.ambientTimer += dt;
+    if (this.ambientTimer >= 0.22) {
+      this.ambientTimer = 0;
+      this.particles.spawnAmbientMote(this.currentLevel.arenaRadius, 0xd4ff8f);
+    }
+
+    if (this.mode === 'menu') {
+      this.particles.update(dt);
+      this.cameraRig.update(dt, this.player.position, null, 0, 0, true);
+      return;
+    }
+
+    if (this.mode !== 'playing') {
+      this.particles.update(dt);
+      return;
+    }
+
+    this.runTime += dt;
+
+    if (actions.lockTogglePressed) {
+      this.toggleLockOn();
+    }
+
+    // Movement relative to camera basis
+    this.input.sampleMovement();
+    const { forward, right } = this.cameraRig.getMovementBasis();
+    this._moveVec.set(0, 0, 0);
+    this._moveVec.addScaledVector(right, this.input.moveX);
+    this._moveVec.addScaledVector(forward, -this.input.moveZ);
+    if (this._moveVec.lengthSq() > 1) this._moveVec.normalize();
+
+    if (actions.dodgePressed) {
+      if (this.player.tryDodge(this._moveVec)) {
+        this.audio.playDodge();
+        this.particles.spawnBurst(
+          new THREE.Vector3(this.player.position.x, 0.6, this.player.position.z),
+          { count: 12, color: 0xb784ff, speed: 4.5, upward: 1.5, life: 0.35 }
+        );
+      }
+    }
+
+    const lockTarget = this.lockOnEnabled && this.dragon && this.dragon.alive
+      ? this.dragon.position
+      : null;
+
+    const useTouchAim = this.input.isTouchDevice || this.saveState.settings.forceTouchControls;
+    const aimPoint = this.cameraRig.getAimPoint(
+      this.player.position,
+      this.input.mouseNdc,
+      lockTarget,
+      useTouchAim
+    );
+
+    // Spell casting
+    if (actions.specialPressed) {
+      this._handleCast(true, aimPoint);
+    } else if (actions.primaryPressed || actions.primaryHeld) {
+      this._handleCast(false, aimPoint);
+    }
+
+    this.player.update(
+      dt,
+      this._moveVec,
+      aimPoint,
+      this.currentLevel.arenaRadius,
+      this.arena.getPillars()
+    );
+
+    this._updateProjectiles(dt);
+
+    if (this.dragon) {
+      this.dragon.update(dt, this.player, this.currentLevel.arenaRadius, this.particles, {
+        onTelegraph: () => {
+          this.audio.playDragonTelegraph();
+        },
+        onAttackExecute: (atk) => {
+          this.audio.playDragonAttack(atk.type);
+          this.cameraRig.addShake(atk.type === 'meteors' ? 0.42 : 0.28, 0.25);
+        },
+        onHitPlayer: (damage) => {
+          if (this.player.takeDamage(damage)) {
+            this.audio.playPlayerHit();
+            this.cameraRig.addShake(0.5, 0.28);
+            this.particles.spawnBurst(
+              new THREE.Vector3(this.player.position.x, 1.2, this.player.position.z),
+              { count: 14, color: 0xff4d6d, speed: 5, upward: 2.5, life: 0.42 }
+            );
+            if (!this.player.alive) {
+              this._finishRun(false);
+            }
+          }
+        },
+        onPhaseShift: (phase) => {
+          this.audio.playPhaseShift();
+          this.cameraRig.addShake(0.65, 0.45);
+          if (phase.announcement) {
+            this.ui.showToast(phase.announcement);
+          }
+          this.particles.spawnBurst(this.dragon.getHitCenter(), {
+            count: 34,
+            color: 0xc76bff,
+            secondaryColor: 0xffd166,
+            speed: 8.5,
+            upward: 4.0,
+            life: 0.75
+          });
+        }
+      });
+
+      if (!this.dragon.alive && this.mode === 'playing') {
+        this._finishRun(true);
+      }
+    }
+
+    this.particles.update(dt);
+    this.cameraRig.update(
+      dt,
+      this.player.position,
+      lockTarget,
+      actions.aimYawDelta,
+      actions.aimPitchDelta,
+      false
+    );
+
+    // Update reticle & HUD
+    this._updateReticle(lockTarget, useTouchAim);
+    this.ui.updateHud({
+      player: this.player,
+      dragon: this.dragon,
+      lockOnEnabled: this.lockOnEnabled,
+      fps: this.renderer.getFps(),
+      showFps: this.saveState.settings.showFps
+    });
+  }
+
+  _handleCast(isSpecial, aimPoint) {
+    const cast = this.player.tryCast(isSpecial);
+    if (!cast) return;
+    if (cast.insufficientMana) {
+      if (isSpecial) this.ui.showToast('Not enough Mana!');
+      return;
+    }
+
+    const origin = this.player.getWandTipPosition();
+    const target = aimPoint.clone();
+    const dir = target.sub(origin);
+    if (dir.lengthSq() < 0.01) {
+      dir.set(-Math.sin(this.player.facingYaw), 0, -Math.cos(this.player.facingYaw));
+    }
+    dir.normalize();
+
+    const proj = new Projectile(this.scene, cast.spell, origin, dir, cast.damageMult);
+    this.projectiles.push(proj);
+
+    this.audio.playCast(cast.spell.element, isSpecial);
+    this.particles.spawnBurst(origin, {
+      count: isSpecial ? 14 : 6,
+      color: cast.spell.color,
+      secondaryColor: cast.spell.trailColor,
+      speed: isSpecial ? 4.8 : 2.8,
+      upward: 0.8,
+      life: 0.25,
+      gravity: 0
+    });
+    if (isSpecial) {
+      this.cameraRig.addShake(0.22, 0.16);
+    }
+  }
+
+  _updateProjectiles(dt) {
+    const pillars = this.arena.getPillars();
+    const dragonCenter = this.dragon && this.dragon.alive ? this.dragon.getHitCenter() : null;
+
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.update(dt, this.particles);
+
+      let hitDragon = false;
+      let hitPillar = false;
+
+      if (p.alive && dragonCenter) {
+        const hitDist = this.dragon.bodyRadius + p.radius + 0.35;
+        if (p.position.distanceToSquared(dragonCenter) <= hitDist * hitDist) {
+          hitDragon = true;
+          p.alive = false;
+        }
+      }
+
+      if (p.alive) {
+        for (const pil of pillars) {
+          const dx = p.position.x - pil.x;
+          const dz = p.position.z - pil.z;
+          const r = pil.radius + p.radius;
+          if (dx * dx + dz * dz <= r * r) {
+            hitPillar = true;
+            p.alive = false;
+            break;
+          }
+        }
+      }
+
+      if (!p.alive) {
+        const isSpecial = p.spell.aoeRadius > 0;
+        const hitPos = p.position.clone();
+
+        // Check AoE splash even if projectile detonated near dragon or pillar
+        if (!hitDragon && isSpecial && dragonCenter) {
+          const splashDist = this.dragon.bodyRadius + p.spell.aoeRadius;
+          if (hitPos.distanceToSquared(dragonCenter) <= splashDist * splashDist) {
+            hitDragon = true;
+          }
+        }
+
+        if (hitDragon && this.dragon && this.dragon.alive) {
+          const res = this.dragon.takeDamage(p.damage, p.spell.element, p.spell.statusEffect);
+          this.damageDealtTotal += res.dealt;
+          this.audio.playImpact(isSpecial, res.isWeakness);
+          if (isSpecial) {
+            this.cameraRig.addShake(0.35, 0.22);
+          }
+          if (res.phaseChanged) {
+            this.audio.playPhaseShift();
+            this.cameraRig.addShake(0.65, 0.45);
+            if (this.dragon.phase.announcement) {
+              this.ui.showToast(this.dragon.phase.announcement);
+            }
+          }
+        } else if (hitPillar) {
+          this.audio.playImpact(false, false);
+        }
+
+        this.particles.spawnBurst(hitPos, {
+          count: isSpecial ? 30 : 12,
+          color: p.spell.color,
+          secondaryColor: p.spell.trailColor,
+          speed: isSpecial ? 7.5 : 4.2,
+          upward: isSpecial ? 3.2 : 1.8,
+          life: isSpecial ? 0.6 : 0.36
+        });
+
+        p.dispose();
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  _updateReticle(lockTarget, useTouchAim) {
+    if (lockTarget) {
+      const proj = this.cameraRig.projectToScreen(
+        new THREE.Vector3(lockTarget.x, lockTarget.y + 2.5, lockTarget.z)
+      );
+      this.ui.updateReticle(proj.x, proj.y, proj.visible, true);
+    } else if (!useTouchAim) {
+      this.ui.updateReticle(this.input.mouseScreen.x, this.input.mouseScreen.y, true, false);
+    } else {
+      this.ui.updateReticle(0, 0, false, false);
+    }
+  }
+
+  _finishRun(victory) {
+    this.mode = 'ended';
+    this.input.setGameplayActive(false);
+
+    if (victory) {
+      this.audio.playVictory();
+      this.particles.spawnBurst(this.dragon.getHitCenter(), {
+        count: 55,
+        color: 0xf0be63,
+        secondaryColor: 0xb784ff,
+        speed: 9.0,
+        upward: 5.5,
+        life: 1.1
+      });
+
+      this.saveState.progress.victories += 1;
+      this.saveState.player.essence += this.currentLevel.rewardEssence;
+      if (!this.saveState.progress.completedLevels.includes(this.currentLevel.id)) {
+        this.saveState.progress.completedLevels.push(this.currentLevel.id);
+      }
+      if (
+        this.currentLevel.unlocksShard &&
+        !this.saveState.progress.shards.includes(this.currentLevel.unlocksShard)
+      ) {
+        this.saveState.progress.shards.push(this.currentLevel.unlocksShard);
+      }
+      const prevBest = this.saveState.progress.bestTimes[this.currentLevel.id];
+      if (!prevBest || this.runTime < prevBest) {
+        this.saveState.progress.bestTimes[this.currentLevel.id] = Number(this.runTime.toFixed(1));
+      }
+      this.saveManager.save(this.saveState);
+    } else {
+      this.audio.playDefeat();
+    }
+
+    this.ui.showEndScreen({
+      victory,
+      runTime: this.runTime,
+      damageDealt: this.damageDealtTotal,
+      hpRemaining: Math.round(this.player.hp),
+      difficulty: this.difficulty.label,
+      rewardEssence: victory ? this.currentLevel.rewardEssence : 0
+    });
+  }
+
+  _clearProjectiles() {
+    for (const p of this.projectiles) p.dispose();
+    this.projectiles = [];
+  }
 }
 
-export function createWarningCone(length, halfAngle, color = 0xd96bff) {
-  const group = new THREE.Group();
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.absarc(0, 0, length, -halfAngle, halfAngle, false);
-  shape.lineTo(0, 0);
+```
 
-  const geo = new THREE.ShapeGeometry(shape, 18);
-  geo.rotateX(-Math.PI * 0.5);
-  // Rotate so +Z is forward for the cone
-  geo.rotateY(-Math.PI * 0.5);
+### `src/ui/UIManager.js`
 
-  const fillMat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.2,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  const fill = new THREE.Mesh(geo, fillMat);
+```javascript
+import { GRAPHICS_PRESETS } from '../engine/GraphicsSettings.js';
 
-  const progress = new THREE.Mesh(geo.clone(), new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.38,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  }));
-  progress.scale.set(0.05, 1, 0.05);
+export class UIManager {
+  constructor() {
+    this.el = {
+      reticle: document.getElementById('reticle'),
+      mainMenu: document.getElementById('main-menu'),
+      menuDifficulty: document.getElementById('menu-difficulty'),
+      btnContinue: document.getElementById('btn-continue'),
+      btnNewGame: document.getElementById('btn-new-game'),
+      btnMenuSettings: document.getElementById('btn-menu-settings'),
+      menuSaveInfo: document.getElementById('menu-save-info'),
 
-  group.add(fill, progress);
-  group.position.y = 0.09;
-  return { group, progress, fillMat };
+      hud: document.getElementById('hud'),
+      fpsCounter: document.getElementById('fps-counter'),
+      levelBanner: document.getElementById('level-banner'),
+      bossBarWrap: document.getElementById('boss-bar-wrap'),
+      bossName: document.getElementById('boss-name'),
+      bossTitle: document.getElementById('boss-title'),
+      bossPhaseBadge: document.getElementById('boss-phase-badge'),
+      bossHpFill: document.getElementById('boss-hp-fill'),
+      bossHpText: document.getElementById('boss-hp-text'),
+      bossWarning: document.getElementById('boss-warning'),
+
+      btnLockOnHud: document.getElementById('btn-lockon-hud'),
+      lockOnStateText: document.getElementById('lockon-state-text'),
+      btnPause: document.getElementById('btn-pause'),
+      btnTouchLock: document.getElementById('btn-touch-lock'),
+
+      hpFill: document.getElementById('hp-fill'),
+      hpText: document.getElementById('hp-text'),
+      manaFill: document.getElementById('mana-fill'),
+      manaText: document.getElementById('mana-text'),
+      staminaFill: document.getElementById('stamina-fill'),
+      statusEffects: document.getElementById('status-effects'),
+
+      wandName: document.getElementById('wand-name'),
+      wandElement: document.getElementById('wand-element'),
+      primaryName: document.getElementById('primary-name'),
+      primaryCd: document.getElementById('primary-cd'),
+      specialName: document.getElementById('special-name'),
+      specialCd: document.getElementById('special-cd'),
+
+      toastContainer: document.getElementById('toast-container'),
+
+      pauseMenu: document.getElementById('pause-menu'),
+      btnResume: document.getElementById('btn-resume'),
+      btnRestart: document.getElementById('btn-restart'),
+      btnPauseSettings: document.getElementById('btn-pause-settings'),
+      btnResetSave: document.getElementById('btn-reset-save'),
+      btnQuitMenu: document.getElementById('btn-quit-menu'),
+
+      settingsModal: document.getElementById('settings-modal'),
+      settingPreset: document.getElementById('setting-preset'),
+      settingPresetDesc: document.getElementById('setting-preset-desc'),
+      settingDifficulty: document.getElementById('setting-difficulty'),
+      settingVolume: document.getElementById('setting-volume'),
+      settingVolumeVal: document.getElementById('setting-volume-val'),
+      settingShake: document.getElementById('setting-shake'),
+      settingFps: document.getElementById('setting-fps'),
+      settingTouchForce: document.getElementById('setting-touch-force'),
+      btnCloseSettings: document.getElementById('btn-close-settings'),
+
+      endModal: document.getElementById('end-modal'),
+      endTitle: document.getElementById('end-title'),
+      endSubtitle: document.getElementById('end-subtitle'),
+      endStats: document.getElementById('end-stats'),
+      btnEndRetry: document.getElementById('btn-end-retry'),
+      btnEndMenu: document.getElementById('btn-end-menu')
+    };
+
+    this.settingsReturnTarget = 'menu';
+  }
+
+  bindHandlers(handlers) {
+    const click = (node, fn) => {
+      if (!node) return;
+      node.addEventListener('click', () => {
+        handlers.onUiClick();
+        fn();
+      });
+    };
+
+    click(this.el.btnContinue, () => handlers.onStartRun());
+    click(this.el.btnNewGame, () => handlers.onStartRun());
+    click(this.el.btnMenuSettings, () => this.openSettings('menu'));
+    click(this.el.btnPause, () => handlers.onPause());
+    click(this.el.btnLockOnHud, () => handlers.onToggleLockOn());
+
+    click(this.el.btnResume, () => handlers.onResume());
+    click(this.el.btnRestart, () => handlers.onRestart());
+    click(this.el.btnPauseSettings, () => this.openSettings('pause'));
+    click(this.el.btnQuitMenu, () => handlers.onQuitToMenu());
+    click(this.el.btnResetSave, () => {
+      if (window.confirm('Reset all saved progress, victories, and essence? Graphics settings will be kept.')) {
+        handlers.onResetSave();
+      }
+    });
+
+    click(this.el.btnCloseSettings, () => this.closeSettings());
+    click(this.el.btnEndRetry, () => handlers.onRestart());
+    click(this.el.btnEndMenu, () => handlers.onQuitToMenu());
+
+    // Difficulty buttons (main menu + settings)
+    const bindDiffGroup = (container) => {
+      if (!container) return;
+      container.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          handlers.onUiClick();
+          const diff = btn.dataset.diff;
+          handlers.onSelectDifficulty(diff);
+          this._highlightDifficulty(diff);
+        });
+      });
+    };
+    bindDiffGroup(this.el.menuDifficulty);
+    bindDiffGroup(this.el.settingDifficulty);
+
+    // Graphics preset buttons
+    if (this.el.settingPreset) {
+      this.el.settingPreset.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          handlers.onUiClick();
+          const preset = btn.dataset.preset;
+          handlers.onSelectPreset(preset);
+          this._highlightPreset(preset);
+        });
+      });
+    }
+
+    if (this.el.settingVolume) {
+      this.el.settingVolume.addEventListener('input', (e) => {
+        const pct = Number(e.target.value);
+        this.el.settingVolumeVal.textContent = `${pct}%`;
+        handlers.onSettingsPatch({ volume: pct / 100 });
+      });
+    }
+
+    if (this.el.settingShake) {
+      this.el.settingShake.addEventListener('change', (e) => {
+        handlers.onSettingsPatch({ screenShake: e.target.checked });
+      });
+    }
+
+    if (this.el.settingFps) {
+      this.el.settingFps.addEventListener('change', (e) => {
+        handlers.onSettingsPatch({ showFps: e.target.checked });
+        this.el.fpsCounter.classList.toggle('hidden', !e.target.checked);
+      });
+    }
+
+    if (this.el.settingTouchForce) {
+      this.el.settingTouchForce.addEventListener('change', (e) => {
+        handlers.onSettingsPatch({ forceTouchControls: e.target.checked });
+      });
+    }
+  }
+
+  syncSettingsUi(saveState) {
+    this._highlightDifficulty(saveState.difficulty);
+    this._highlightPreset(saveState.settings.graphicsPreset);
+
+    const volPct = Math.round((saveState.settings.volume ?? 0.7) * 100);
+    if (this.el.settingVolume) this.el.settingVolume.value = String(volPct);
+    if (this.el.settingVolumeVal) this.el.settingVolumeVal.textContent = `${volPct}%`;
+    if (this.el.settingShake) this.el.settingShake.checked = Boolean(saveState.settings.screenShake);
+    if (this.el.settingFps) this.el.settingFps.checked = Boolean(saveState.settings.showFps);
+    if (this.el.settingTouchForce) {
+      this.el.settingTouchForce.checked = Boolean(saveState.settings.forceTouchControls);
+    }
+    this.el.fpsCounter.classList.toggle('hidden', !saveState.settings.showFps);
+  }
+
+  _highlightDifficulty(diff) {
+    document.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.diff === diff);
+    });
+  }
+
+  _highlightPreset(presetId) {
+    if (this.el.settingPreset) {
+      this.el.settingPreset.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.preset === presetId);
+      });
+    }
+    const cfg = GRAPHICS_PRESETS[presetId] || GRAPHICS_PRESETS.medium;
+    if (this.el.settingPresetDesc) {
+      this.el.settingPresetDesc.textContent = cfg.description;
+    }
+  }
+
+  showMainMenu(saveState) {
+    this.el.mainMenu.classList.remove('hidden');
+    this.el.hud.classList.add('hidden');
+    this.el.pauseMenu.classList.add('hidden');
+    this.el.settingsModal.classList.add('hidden');
+    this.el.endModal.classList.add('hidden');
+    this.el.reticle.classList.add('hidden');
+
+    const hasProg =
+      saveState.hasStarted ||
+      saveState.progress.victories > 0 ||
+      saveState.player.essence > 0;
+
+    this.el.btnContinue.classList.toggle('hidden', !hasProg);
+    this.el.btnNewGame.textContent = hasProg ? 'Replay Forest Trial' : 'Begin Trial';
+
+    const best = saveState.progress.bestTimes.forest_boss_1;
+    const presetLabel = (GRAPHICS_PRESETS[saveState.settings.graphicsPreset] || GRAPHICS_PRESETS.medium).label;
+    if (saveState.progress.victories > 0) {
+      this.el.menuSaveInfo.textContent =
+        `Shards: ${saveState.progress.shards.length}/6 · Essence: ${saveState.player.essence}` +
+        (best ? ` · Best Time: ${best}s` : '') +
+        ` · Graphics: ${presetLabel}`;
+    } else {
+      this.el.menuSaveInfo.textContent = `Auto-selected Graphics Preset: ${presetLabel}`;
+    }
+
+    this.syncSettingsUi(saveState);
+  }
+
+  showGameplayHud() {
+    this.el.mainMenu.classList.add('hidden');
+    this.el.pauseMenu.classList.add('hidden');
+    this.el.settingsModal.classList.add('hidden');
+    this.el.endModal.classList.add('hidden');
+    this.el.hud.classList.remove('hidden');
+  }
+
+  showPauseMenu() {
+    this.el.pauseMenu.classList.remove('hidden');
+    this.el.reticle.classList.add('hidden');
+  }
+
+  hidePauseMenu() {
+    this.el.pauseMenu.classList.add('hidden');
+    this.el.settingsModal.classList.add('hidden');
+  }
+
+  openSettings(returnTarget) {
+    this.settingsReturnTarget = returnTarget;
+    this.el.settingsModal.classList.remove('hidden');
+    if (returnTarget === 'pause') {
+      this.el.pauseMenu.classList.add('hidden');
+    }
+  }
+
+  closeSettings() {
+    this.el.settingsModal.classList.add('hidden');
+    if (this.settingsReturnTarget === 'pause') {
+      this.el.pauseMenu.classList.remove('hidden');
+    }
+  }
+
+  syncLevelHeader(levelData, dragon) {
+    this.el.levelBanner.textContent = `${levelData.subtitle} · ${levelData.name}`;
+    if (dragon) {
+      this.el.bossBarWrap.classList.remove('hidden');
+      this.el.bossName.textContent = dragon.data.name;
+      this.el.bossTitle.textContent = dragon.data.title;
+    } else {
+      this.el.bossBarWrap.classList.add('hidden');
+    }
+  }
+
+  updateHud({ player, dragon, lockOnEnabled, fps, showFps }) {
+    if (showFps) {
+      this.el.fpsCounter.classList.remove('hidden');
+      this.el.fpsCounter.textContent = `${fps} FPS`;
+    } else {
+      this.el.fpsCounter.classList.add('hidden');
+    }
+
+    // Player vitals
+    const hpPct = (player.hp / Math.max(1, player.maxHp)) * 100;
+    const mpPct = (player.mana / Math.max(1, player.maxMana)) * 100;
+    const dodgeReadyPct = player.dodgeCooldown <= 0
+      ? 100
+      : (1 - player.dodgeCooldown / player.dodgeCooldownDuration) * 100;
+
+    this.el.hpFill.style.width = `${hpPct}%`;
+    this.el.hpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp} HP`;
+
+    this.el.manaFill.style.width = `${mpPct}%`;
+    this.el.manaText.textContent = `${Math.floor(player.mana)} / ${player.maxMana} MP`;
+
+    this.el.staminaFill.style.width = `${Math.max(0, Math.min(100, dodgeReadyPct))}%`;
+
+    // Wand card
+    const primary = player.getPrimarySpell();
+    const special = player.getSpecialSpell();
+    this.el.wandName.textContent = player.wandData.name;
+    this.el.wandElement.textContent = player.wandData.element.toUpperCase();
+    if (primary) {
+      this.el.primaryName.textContent = primary.name;
+      const cooling = player.primaryCooldown > 0.02;
+      this.el.primaryCd.textContent = cooling ? `${player.primaryCooldown.toFixed(1)}s` : `${primary.manaCost} MP`;
+      this.el.primaryCd.classList.toggle('cooling', cooling);
+    }
+    if (special) {
+      this.el.specialName.textContent = special.name;
+      const cooling = player.specialCooldown > 0.02;
+      this.el.specialCd.textContent = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${special.manaCost} MP`;
+      this.el.specialCd.classList.toggle('cooling', cooling);
+    }
+
+    // Lock-on indicator
+    this.el.btnLockOnHud.classList.toggle('locked', lockOnEnabled);
+    this.el.lockOnStateText.textContent = lockOnEnabled ? 'Locked' : 'Free';
+    if (this.el.btnTouchLock) {
+      this.el.btnTouchLock.classList.toggle('active-lock', lockOnEnabled);
+    }
+
+    // Dragon bar + burn status
+    if (dragon) {
+      const bPct = (dragon.hp / Math.max(1, dragon.maxHp)) * 100;
+      this.el.bossHpFill.style.width = `${bPct}%`;
+      this.el.bossHpText.textContent = `${Math.ceil(dragon.hp)} / ${dragon.maxHp}`;
+      this.el.bossPhaseBadge.textContent = dragon.phase.label;
+
+      if (dragon.warningText) {
+        this.el.bossWarning.classList.remove('hidden');
+        this.el.bossWarning.textContent = `⚠ ${dragon.warningText}`;
+      } else {
+        this.el.bossWarning.classList.add('hidden');
+      }
+
+      this.el.statusEffects.innerHTML = dragon.burnTimer > 0
+        ? `<span class="status-pill">🔥 Sylvaris Burning (${dragon.burnTimer.toFixed(1)}s)</span>`
+        : '';
+    }
+  }
+
+  updateReticle(x, y, visible, locked) {
+    this.el.reticle.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    this.el.reticle.classList.toggle('locked', locked);
+    this.el.reticle.style.left = `${x}px`;
+    this.el.reticle.style.top = `${y}px`;
+  }
+
+  showEndScreen({ victory, runTime, damageDealt, hpRemaining, difficulty, rewardEssence }) {
+    this.el.endModal.classList.remove('hidden');
+    this.el.reticle.classList.add('hidden');
+
+    this.el.endTitle.textContent = victory ? 'Verdant Shard Recovered' : 'Overwhelmed by Blight';
+    this.el.endSubtitle.textContent = victory
+      ? 'Sylvaris falls silent as the corruption lifts from the Whispering Thicket. Your progress has been saved.'
+      : 'Watch the purple ground telegraphs and press Space (or Dodge) right before impact.';
+
+    this.el.endStats.innerHTML = `
+      <div class="stat-card"><span>Time</span><strong>${runTime.toFixed(1)}s</strong></div>
+      <div class="stat-card"><span>Damage Dealt</span><strong>${damageDealt}</strong></div>
+      <div class="stat-card"><span>HP Remaining</span><strong>${hpRemaining}</strong></div>
+      <div class="stat-card"><span>${victory ? 'Essence Gained' : 'Difficulty'}</span><strong>${victory ? `+${rewardEssence}` : difficulty}</strong></div>
+    `;
+  }
+
+  showToast(message) {
+    if (!this.el.toastContainer) return;
+    const div = document.createElement('div');
+    div.className = 'toast';
+    div.textContent = message;
+    this.el.toastContainer.appendChild(div);
+    setTimeout(() => div.remove(), 2500);
+  }
 }
 
-export function createWarningLine(length, width, color = 0xff9f43) {
-  const group = new THREE.Group();
-  const geo = new THREE.PlaneGeometry(width, length);
-  geo.rotateX(-Math.PI * 0.5);
-  geo.translate(0, 0, length * 0.5);
+```
 
-  const fillMat = new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.2,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  });
-  const fill = new THREE.Mesh(geo, fillMat);
+### `src/systems/RuneSystem.js`
 
-  const progress = new THREE.Mesh(geo.clone(), new THREE.MeshBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-    side: THREE.DoubleSide
-  }));
-  progress.scale.set(1, 1, 0.05);
+```javascript
+import { RUNES, RUNE_COMBOS } from '../data/runes.js';
 
-  group.add(fill, progress);
-  group.position.y = 0.09;
-  return { group, progress, fillMat };
+// Phase 2 placeholder: manages wand rune socketing and 2-rune combo effects.
+export class RuneSystem {
+  constructor() {
+    this.runes = RUNES;
+    this.combos = RUNE_COMBOS;
+  }
+
+  getActiveCombo(runeIdA, runeIdB) {
+    if (!runeIdA || !runeIdB) return null;
+    const key1 = `${runeIdA}+${runeIdB}`;
+    const key2 = `${runeIdB}+${runeIdA}`;
+    return this.combos[key1] || this.combos[key2] || null;
+  }
 }
+
+```
+
+### `src/systems/PotionSystem.js`
+
+```javascript
+import { INGREDIENTS, POTIONS } from '../data/potions.js';
+
+// Phase 2 placeholder: manages ingredient gathering, brewing, and timed potion buffs.
+export class PotionSystem {
+  constructor() {
+    this.ingredients = INGREDIENTS;
+    this.potions = POTIONS;
+  }
+
+  canBrew(potionId, inventoryIngredients = {}) {
+    const recipe = this.potions[potionId]?.recipe;
+    if (!recipe) return false;
+    return Object.entries(recipe).every(
+      ([ingId, qty]) => (inventoryIngredients[ingId] || 0) >= qty
+    );
+  }
+}
+
+```
+
+### `src/systems/StorySystem.js`
+
+```javascript
+import { CHARACTERS, ENDINGS, STORY_SCENES } from '../data/dialogue.js';
+
+// Phase 3 placeholder: manages chapter intros, dialogue scenes, lore pickups, and endings.
+export class StorySystem {
+  constructor() {
+    this.characters = CHARACTERS;
+    this.scenes = STORY_SCENES;
+    this.endings = ENDINGS;
+  }
+
+  getScene(sceneId) {
+    return this.scenes[sceneId] || null;
+  }
+}
+
+```
+
+### `src/ui/InventoryUI.js`
+
+```javascript
+// Phase 2 placeholder: Wand selection, upgrade path, and rune socketing modal.
+export class InventoryUI {
+  constructor() {
+    this.isOpen = false;
+  }
+
+  open() {
+    this.isOpen = true;
+  }
+
+  close() {
+    this.isOpen = false;
+  }
+}
+
+```
+
+### `src/ui/BrewingUI.js`
+
+```javascript
+// Phase 2 placeholder: Cauldron potion brewing interface.
+export class BrewingUI {
+  constructor() {
+    this.isOpen = false;
+  }
+
+  open() {
+    this.isOpen = true;
+  }
+
+  close() {
+    this.isOpen = false;
+  }
+}
+
+```
+
+### `src/ui/DialogueUI.js`
+
+```javascript
+// Phase 3 placeholder: Skippable dialogue scene player and lore pickup viewer.
+export class DialogueUI {
+  constructor() {
+    this.isOpen = false;
+  }
+
+  showScene() {
+    this.isOpen = true;
+  }
+
+  hide() {
+    this.isOpen = false;
+  }
+}
+
+```
+
+### `src/main.js`
+
+```javascript
+import './style.css';
+import { AudioEngine } from './audio/AudioEngine.js';
+import { SaveManager } from './engine/SaveManager.js';
+import { UIManager } from './ui/UIManager.js';
+import { GameEngine } from './engine/GameEngine.js';
+
+function bootstrap() {
+  const canvas = document.getElementById('game-canvas');
+  const saveManager = new SaveManager();
+  const saveState = saveManager.load();
+
+  const audio = new AudioEngine();
+  audio.setVolume(saveState.settings.volume ?? 0.7);
+
+  const ui = new UIManager();
+  const engine = new GameEngine({
+    canvas,
+    audio,
+    saveManager,
+    saveState,
+    ui
+  });
+
+  ui.bindHandlers({
+    onUiClick: () => audio.playUiClick(),
+    onStartRun: () => engine.startRun('forest_boss_1'),
+    onRestart: () => engine.restartRun(),
+    onPause: () => engine.pause(),
+    onResume: () => engine.resume(),
+    onQuitToMenu: () => engine.returnToMenu(),
+    onResetSave: () => engine.resetSave(),
+    onToggleLockOn: () => engine.toggleLockOn(),
+    onSelectDifficulty: (diff) => engine.applyDifficulty(diff),
+    onSelectPreset: (preset) => engine.applyGraphicsPreset(preset),
+    onSettingsPatch: (patch) => engine.applySettingsPatch(patch)
+  });
+
+  ui.showMainMenu(saveState);
+  engine.startLoop();
+
+  // Save cleanly if the tab is backgrounded or closed
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      saveManager.save(engine.saveState);
+    }
+  });
+}
+
+bootstrap();
 
 ```
 
 ---
 
-**Remaining Phase 1 files (Part 3 of 3):**
+## Install, Run & Build Commands
 
-* `src/world/ArenaBuilder.js`, `src/entities/Projectile.js`, `src/entities/Player.js`, `src/entities/Dragon.js`, `src/engine/GameEngine.js`, `src/ui/UIManager.js`, Phase 2/3 stubs (`InventoryUI.js`, `BrewingUI.js`, `DialogueUI.js`, `RuneSystem.js`, `PotionSystem.js`, `StorySystem.js`), `src/main.js`, plus install/run/build commands and the Phase 1 test checklist.
+From inside your `runewing/` directory:
+
+```bash
+npm install
+npm run dev
+
+```
+
+To create a production bundle and preview it locally:
+
+```bash
+npm run build
+npm run preview
+
+```
+
+---
+
+## Phase 1 Test Checklist
+
+* **Boot & Auto-Preset:** Open the app in a browser; verify the animated Enchanted Forest clearing orbits behind the Main Menu and an auto-selected graphics preset (`Low`, `Medium`, or `High`) is shown in the save info line.
+* **Difficulty & Start:** Select `Easy`, `Normal`, or `Hard` on the Main Menu and click **Begin Trial**; verify the HUD, Sylvaris boss bar, and Embertwig wand card appear cleanly.
+* **Movement & Dodge Roll:** Move with `WASD`/Arrow keys, dodge with `Space`/`Shift` (verify brief roll, stamina bar recharge, and invulnerability through a telegraphed hit).
+* **Aim, Lock-On & Casting:**
+* Press `Tab` (or click the top-right lock-on button) to toggle between Target Lock and Free Mouse Aim.
+* Cast **Cinder Bolt** (`LMB`) and **Solar Flare** (`RMB` / `Q`); confirm mana drains, regenerates, cooldowns count down, projectiles leave trails, and `Sylvaris Burning` DoT ticks on Sylvaris.
+
+
+* **Dragon Boss Mechanics:** Confirm Sylvaris flaps wings, telegraphs attacks on the ground (purple cone breath, red tail sweep ring, spore meteor circles, orange lunge lane) with a HUD warning banner, and shifts into **Phase II · Corrupted Bloom** at 50% HP.
+* **Live Graphics Switching (No Reload):** Open `Esc` → **Settings**, switch between `Low`, `Medium`, and `High`, toggle **Show FPS Counter** and **Screen Shake**, and verify tree density, shadows, bloom, and resolution scale update immediately without reloading.
+* **Mobile Controls:** Toggle **Always Show Touch Controls** in Settings (or open DevTools mobile emulation) and verify the virtual joystick, camera drag, and `CAST`, `FLARE`, `DODGE`, `LOCK` buttons all work.
+* **Save & Reset:** Defeat Sylvaris (or quit after starting), reload the page, confirm **Continue Journey** and saved Shard/Essence/Best Time appear; then use `Pause` → **Reset Saved Progress** and confirm progress clears while settings remain intact.
+
+Test this Phase 1 build and let me know when you approve—I will then deliver `patch-phase2.js` (with `--dry-run`, backups, and `--rollback`) for all 6 wands, runes + combos, potions, inventory, and brewing.
