@@ -50,6 +50,7 @@ export class RuneSystem {
     const out = {
       slots: [...slots],
       damageMult: 1.0,
+      primaryDamageMult: 1.0,
       cooldownMult: 1.0,
       projectileSpeedMult: 1.0,
       manaDiscount: 0.0,
@@ -72,6 +73,7 @@ export class RuneSystem {
       if (!r || !r.modifiers) continue;
       const m = r.modifiers;
       if (m.damageMult) out.damageMult *= m.damageMult;
+      if (m.primaryDamageMult) out.primaryDamageMult *= m.primaryDamageMult;
       if (m.cooldownMult) out.cooldownMult *= m.cooldownMult;
       if (m.projectileSpeedMult) out.projectileSpeedMult *= m.projectileSpeedMult;
       if (m.manaDiscount) out.manaDiscount += m.manaDiscount;

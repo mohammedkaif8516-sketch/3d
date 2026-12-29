@@ -135,6 +135,14 @@ export class Player {
     };
   }
 
+  getSpellManaCost(spell) {
+    if (!spell) return 0;
+    const upg = this.getUpgradeStats();
+    const rm = this.runeMods;
+    const manaDisc = Math.min(0.55, (upg.manaDiscount || 0) + (rm ? rm.manaDiscount : 0));
+    return Math.max(1, Math.round(spell.manaCost * (1 - manaDisc)));
+  }
+
   getWandTipPosition() {
     if (this.wandVisual && this.wandVisual.tipMarker) {
       this.mesh.updateMatrixWorld(true);
@@ -170,8 +178,7 @@ export class Player {
 
     const upg = this.getUpgradeStats();
     const rm = this.runeMods;
-    const manaDisc = Math.min(0.55, (upg.manaDiscount || 0) + (rm ? rm.manaDiscount : 0));
-    const cost = Math.max(1, Math.round(spell.manaCost * (1 - manaDisc)));
+    const cost = this.getSpellManaCost(spell);
     if (this.mana < cost) return { insufficientMana: true };
 
     const cdMult = rm ? rm.cooldownMult : 1.0;
@@ -185,15 +192,21 @@ export class Player {
     this.castAnimTimer = isSpecial ? 0.34 : 0.18;
 
     const critChance = (spell.critChance || 0) + (rm ? rm.critChance : 0);
+    const critDamageMult = rm ? rm.critDamageMult : 1.5;
     const isCrit = critChance > 0 && Math.random() < critChance;
-    const critMult = isCrit ? (rm ? rm.critDamageMult : 1.5) : 1.0;
-    const runeDmg = rm ? rm.damageMult : 1.0;
+    const critMult = isCrit ? critDamageMult : 1.0;
+    const runeDmg = (rm ? rm.damageMult : 1.0) * (!isSpecial && rm ? rm.primaryDamageMult : 1.0);
+    const baseDamageMult =
+      (this.wandData.baseDamageMult || 1.0) * (upg.damageMult || 1.0) * runeDmg * this.damageBuffMult;
 
     return {
       spell,
       isCrit,
+      critChance,
+      critDamageMult,
       runeMods: rm,
-      damageMult: (this.wandData.baseDamageMult || 1.0) * (upg.damageMult || 1.0) * runeDmg * this.damageBuffMult * critMult
+      baseDamageMult,
+      damageMult: baseDamageMult * critMult
     };
   }
 
@@ -203,7 +216,7 @@ export class Player {
   }
 
   grantShield(amount, duration = 12, reflect = false, reflectDamage = 45) {
-    this.shieldHp = Math.min(90, Math.max(this.shieldHp, amount));
+    this.shieldHp = Math.min(90, this.shieldHp + amount);
     this.maxShieldHp = Math.max(this.maxShieldHp, this.shieldHp);
     this.shieldTimer = Math.max(this.shieldTimer, duration);
     if (reflect) {

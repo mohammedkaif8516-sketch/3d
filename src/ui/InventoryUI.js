@@ -14,6 +14,7 @@ export class InventoryUI {
     this.wandsGrid = document.getElementById('inv-wands-grid');
     this.socketsWrap = document.getElementById('inv-rune-sockets');
     this.comboBox = document.getElementById('inv-combo-box');
+    this.statsSummary = document.getElementById('inv-stats-summary');
     this.runesList = document.getElementById('inv-runes-list');
     this.btnClose = document.getElementById('btn-close-inventory');
     this.btnTestKit = document.getElementById('btn-grant-test-kit');
@@ -115,7 +116,10 @@ export class InventoryUI {
             btnUpg.className = 'btn-secondary mini-btn';
             const canAfford = (saveState.player.essence || 0) >= nextUpg.cost;
             btnUpg.disabled = !canAfford;
-            btnUpg.textContent = 'Upgrade Lv' + nextUpg.level + ' (' + nextUpg.cost + ')';
+            const dmgPct = Math.round((nextUpg.damageMult - 1) * 100);
+            const mpPct = Math.round((nextUpg.manaDiscount || 0) * 100);
+            btnUpg.textContent = 'Lv' + nextUpg.level + ' (+' + dmgPct + '% DMG · ' + nextUpg.cost + ')';
+            btnUpg.title = nextUpg.name + ': +' + dmgPct + '% Damage, -' + mpPct + '% Mana Cost';
             btnUpg.addEventListener('click', () => {
               this.handlers.onUiClick();
               this.handlers.onUpgradeWand(wandId);
@@ -181,6 +185,30 @@ export class InventoryUI {
       }
     }
 
+    // Active Wand + Rune Stats Summary
+    if (this.statsSummary) {
+      const eqWand = WANDS[equippedId];
+      const eqLv = wandLevels[equippedId] || 1;
+      const upg = eqWand.upgrades[Math.min(eqWand.upgrades.length - 1, Math.max(0, eqLv - 1))] || { damageMult: 1, manaDiscount: 0 };
+      const primarySpell = SPELLS[eqWand.primarySpellId];
+      const totalDmgPct = Math.round((eqWand.baseDamageMult || 1) * upg.damageMult * mods.damageMult * 100);
+      const cdPct = Math.round(mods.cooldownMult * 100);
+      const manaDiscPct = Math.round(Math.min(0.55, (upg.manaDiscount || 0) + mods.manaDiscount) * 100);
+      const critPct = Math.round(((primarySpell && primarySpell.critChance) || 0) * 100 + mods.critChance * 100);
+      const aoePct = Math.round(mods.aoeMult * 100);
+      const parts = [
+        '<span>DMG <strong>' + totalDmgPct + '%</strong></span>',
+        '<span>CD <strong>' + cdPct + '%</strong></span>',
+        '<span>Mana Cost <strong>-' + manaDiscPct + '%</strong></span>',
+        '<span>Crit <strong>' + critPct + '%</strong></span>',
+        '<span>AoE <strong>' + aoePct + '%</strong></span>'
+      ];
+      if (mods.extraProjectiles > 0) {
+        parts.push('<span>Bolts <strong>+' + mods.extraProjectiles + '</strong></span>');
+      }
+      this.statsSummary.innerHTML = parts.join('');
+    }
+
     // Available Runes List
     if (this.runesList) {
       this.runesList.innerHTML = '';
@@ -198,7 +226,12 @@ export class InventoryUI {
           '<div class="rune-info"><strong>' + r.name + (owned ? '' : ' (Locked)') + '</strong><span>' + r.description + '</span></div>';
         row.addEventListener('click', () => {
           this.handlers.onUiClick();
-          this.handlers.onSocketRune(equippedId, this.activeSlotIndex, rId);
+          const targetSlot = this.activeSlotIndex;
+          const otherSlot = targetSlot === 0 ? 1 : 0;
+          if (!slots[otherSlot] && slots[targetSlot] !== rId) {
+            this.activeSlotIndex = otherSlot;
+          }
+          this.handlers.onSocketRune(equippedId, targetSlot, rId);
         });
         this.runesList.appendChild(row);
       }

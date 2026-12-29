@@ -1080,6 +1080,27 @@ input[type="checkbox"] {
   font-size: 0.78rem;
 }
 
+.stats-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.stats-summary span {
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.stats-summary strong {
+  color: var(--gold);
+  margin-left: 3px;
+}
+
 .runes-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));

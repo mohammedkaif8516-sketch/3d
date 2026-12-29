@@ -372,13 +372,13 @@ export class UIManager {
     if (primary) {
       this.el.primaryName.textContent = primary.name;
       const cooling = player.primaryCooldown > 0.02;
-      this.el.primaryCd.textContent = cooling ? `${player.primaryCooldown.toFixed(1)}s` : `${primary.manaCost} MP`;
+      this.el.primaryCd.textContent = cooling ? `${player.primaryCooldown.toFixed(1)}s` : `${player.getSpellManaCost(primary)} MP`;
       this.el.primaryCd.classList.toggle('cooling', cooling);
     }
     if (special) {
       this.el.specialName.textContent = special.name;
       const cooling = player.specialCooldown > 0.02;
-      this.el.specialCd.textContent = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${special.manaCost} MP`;
+      this.el.specialCd.textContent = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${player.getSpellManaCost(special)} MP`;
       this.el.specialCd.classList.toggle('cooling', cooling);
       if (this.el.btnTouchSpecial) {
         const shortLabels = {

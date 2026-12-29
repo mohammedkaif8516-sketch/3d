@@ -63,6 +63,9 @@ export class PotionSystem {
     if (potion.effect === 'mana' && player.mana >= player.maxMana - 0.5) {
       return { ok: false, reason: 'full_mana', potion };
     }
+    if (potion.effect === 'shield' && player.shieldHp >= 89.5) {
+      return { ok: false, reason: 'full_shield', potion };
+    }
 
     saveState.player.potions[potionId] = count - 1;
 
@@ -118,7 +121,8 @@ export class PotionSystem {
     }
     if (player && player.shieldHp > 0) {
       const label = player.reflectTimer > 0 ? '✦ Prism Shield' : '🛡 Ward';
-      pills.push({ text: label + ' (' + Math.ceil(player.shieldHp) + ')', kind: 'shield' });
+      const sec = player.shieldTimer > 0 ? ' ' + player.shieldTimer.toFixed(1) + 's' : '';
+      pills.push({ text: label + ' (' + Math.ceil(player.shieldHp) + ')' + sec, kind: 'shield' });
     }
     return pills;
   }

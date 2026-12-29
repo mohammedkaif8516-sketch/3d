@@ -33,8 +33,8 @@ export const RUNES = {
     symbol: 'ᛉ',
     element: 'light',
     color: 0xffe484,
-    modifiers: { extraProjectiles: 2, spreadAngle: 0.16, damageMult: 0.68 },
-    description: 'Splits primary shots into +2 additional bolts in a tight fan.'
+    modifiers: { extraProjectiles: 2, spreadAngle: 0.16, primaryDamageMult: 0.68 },
+    description: 'Splits primary shots into +2 additional bolts in a tight fan (0.68x per bolt).'
   },
   frost_bind: {
     id: 'frost_bind',
@@ -91,7 +91,7 @@ export const RUNE_COMBOS = {
   'frost_bind+ignis_echo': {
     id: 'thermal_shock',
     name: 'Thermal Shock',
-    effect: 'status_bonus',
+    effect: 'thermal_shock',
     bonusDamage: 22,
     description: 'Striking a chilled or frozen target with fire energy deals +22 shock damage.'
   },

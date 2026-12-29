@@ -122,7 +122,12 @@ export class GameEngine {
     this.input.setGameplayActive(true);
     this.input.updateTouchVisibility(this.saveState.settings.forceTouchControls);
     this.ui.showGameplayHud();
-    this.ui.showToast('Embertwig ready · Sylvaris is weak to Fire!');
+    const wName = this.player.wandData.name;
+    const dName = this.dragon ? this.dragon.data.name : 'Guardian';
+    const weak = this.dragon && this.dragon.data.weakness
+      ? this.dragon.data.weakness.charAt(0).toUpperCase() + this.dragon.data.weakness.slice(1)
+      : '';
+    this.ui.showToast(weak ? `${wName} ready · ${dName} is weak to ${weak}!` : `${wName} ready!`);
     this.audio.playDragonRoar();
   }
 
@@ -281,6 +286,8 @@ export class GameEngine {
       this.ui.showToast('HP is already full.');
     } else if (res.reason === 'full_mana') {
       this.ui.showToast('Mana is already full.');
+    } else if (res.reason === 'full_shield') {
+      this.ui.showToast('Runic barrier is already at maximum.');
     }
   }
 
@@ -526,6 +533,9 @@ export class GameEngine {
         { count: 12, color: node.data.color, speed: 3.8, upward: 2.2, life: 0.4 }
       );
     }
+    if (picked.length > 0) {
+      this.saveManager.save(this.saveState);
+    }
 
     this._updateProjectiles(dt);
 
@@ -550,7 +560,7 @@ export class GameEngine {
               this.audio.playReflect();
               const origin = this.player.getWandTipPosition();
               const dir = this.dragon.getHitCenter().sub(origin).normalize();
-              const refProj = new Projectile(this.scene, SPELLS.sunlance, origin, dir, hitRes.reflectDamage / SPELLS.sunlance.damage, { speedMult: 1.35 });
+              const refProj = new Projectile(this.scene, SPELLS.sunlance, origin, dir, hitRes.reflectDamage / SPELLS.sunlance.damage, { speedMult: 1.35, runeMods: this.player.runeMods });
               this.projectiles.push(refProj);
               this.ui.showToast('✦ Aegis Prism reflected the strike!');
             }
@@ -614,6 +624,15 @@ export class GameEngine {
   }
 
   _handleCast(isSpecial, aimPoint) {
+    const previewSpell = isSpecial ? this.player.getSpecialSpell() : this.player.getPrimarySpell();
+    if (isSpecial && previewSpell && previewSpell.type === 'chain_lightning' && this.player.specialCooldown <= 0) {
+      if (!this.dragon || !this.dragon.alive) return;
+      if (this.player.position.distanceTo(this.dragon.position) > previewSpell.range + this.dragon.bodyRadius) {
+        this.ui.showToast('Move closer to cast Tempest Chain!');
+        return;
+      }
+    }
+
     const cast = this.player.tryCast(isSpecial);
     if (!cast) return;
     if (cast.insufficientMana) {
@@ -663,11 +682,12 @@ export class GameEngine {
         const dCenter = this.dragon.getHitCenter();
         this._spawnTempMesh(createLightningBoltMesh(origin, dCenter, spell.color), 0.28);
         let totalDmg = spell.damage;
+        const chainRadius = spell.aoeRadius * (rm ? rm.aoeMult : 1.0);
         const pillars = this.arena.getPillars();
         let chains = 0;
         for (const p of pillars) {
           const pPos = new THREE.Vector3(p.x, 3.6, p.z);
-          if (pPos.distanceTo(dCenter) <= spell.aoeRadius && chains < 3) {
+          if (pPos.distanceTo(dCenter) <= chainRadius && chains < 3) {
             chains++;
             totalDmg += spell.chainBonusPerPillar || 14;
             this._spawnTempMesh(createLightningBoltMesh(dCenter, pPos, 0xffffff), 0.28);
@@ -682,13 +702,17 @@ export class GameEngine {
 
     if (spell.type === 'sanctuary_root') {
       this.player.heal(spell.healAmount || 24);
-      this._spawnExpandingRingFx(this.player.position, spell.aoeRadius, spell.color, 1.4);
+      this._spawnExpandingRingFx(this.player.position, spell.aoeRadius * (rm ? rm.aoeMult : 1.0), spell.color, 1.4);
       this.particles.spawnBurst(new THREE.Vector3(this.player.position.x, 1.0, this.player.position.z), {
         count: 24, color: spell.color, secondaryColor: 0xd4ff9e, speed: 4.2, upward: 3.4, life: 0.65, gravity: 0
       });
-      if (this.dragon && this.dragon.alive) {
+      if (
+        this.dragon &&
+        this.dragon.alive &&
+        this.player.position.distanceTo(this.dragon.position) <= spell.range + this.dragon.bodyRadius
+      ) {
         this._applySpellHitToDragon(spell, spell.damage * cast.damageMult, cast.isCrit, rm, true);
-        this.ui.showToast('Sylvaris rooted by Verdant Sanctuary!');
+        this.ui.showToast(`${this.dragon.data.name} rooted by Verdant Sanctuary!`);
       }
       return;
     }
@@ -696,13 +720,30 @@ export class GameEngine {
     if (spell.type === 'shadow_blink') {
       this.audio.playTeleport();
       const oldPos = this.player.position.clone();
-      this._spawnShadowDecoy(oldPos, spell.damage * cast.damageMult, spell.decoyDuration || 4.2, spell.aoeRadius * (rm ? rm.aoeMult : 1.0));
+      this._spawnShadowDecoy(
+        oldPos,
+        spell.damage * cast.damageMult,
+        spell.decoyDuration || 4.2,
+        spell.aoeRadius * (rm ? rm.aoeMult : 1.0),
+        cast.isCrit
+      );
       const blinkDir = this._moveVec.lengthSq() > 0.05
         ? this._moveVec.clone().normalize()
         : new THREE.Vector3(baseDir.x, 0, baseDir.z).normalize();
       this.player.position.addScaledVector(blinkDir, spell.blinkDistance || 10.5);
       const maxR = this.currentLevel.arenaRadius - this.player.radius - 0.8;
       if (this.player.position.length() > maxR) this.player.position.setLength(maxR);
+      for (const p of this.arena.getPillars()) {
+        const dx = this.player.position.x - p.x;
+        const dz = this.player.position.z - p.z;
+        const minDist = p.radius + this.player.radius + 0.15;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < minDist * minDist) {
+          const d = Math.sqrt(dSq) || 0.001;
+          this.player.position.x = p.x + (dx / d) * minDist;
+          this.player.position.z = p.z + (dz / d) * minDist;
+        }
+      }
       this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.45);
       this.particles.spawnBurst(new THREE.Vector3(this.player.position.x, 1.1, this.player.position.z), {
         count: 20, color: spell.color, secondaryColor: spell.trailColor, speed: 5.5, upward: 2, life: 0.4
@@ -727,11 +768,15 @@ export class GameEngine {
     for (let i = 0; i < totalCount; i++) {
       const offset = totalCount > 1 ? (i - (totalCount - 1) * 0.5) * spread : 0;
       const dir = baseDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), offset);
-      const proj = new Projectile(this.scene, spell, origin, dir, cast.damageMult, {
+      const boltCrit = totalCount > 1
+        ? (cast.critChance > 0 && Math.random() < cast.critChance)
+        : cast.isCrit;
+      const boltMult = cast.baseDamageMult * (boltCrit ? cast.critDamageMult : 1.0);
+      const proj = new Projectile(this.scene, spell, origin, dir, boltMult, {
         speedMult: rm ? rm.projectileSpeedMult : 1.0,
         aoeMult: rm ? rm.aoeMult : 1.0,
         homingStrength: rm ? rm.homingStrength : 0,
-        isCrit: cast.isCrit,
+        isCrit: boltCrit,
         runeMods: rm
       });
       this.projectiles.push(proj);
@@ -754,13 +799,40 @@ export class GameEngine {
   _applySpellHitToDragon(spell, rawDamage, isCrit, rm, isSpecial) {
     if (!this.dragon || !this.dragon.alive) return;
     const wasBurning = this.dragon.burnTimer > 0;
-    const wasImpaired = this.dragon.slowTimer > 0 || this.dragon.freezeTimer > 0 || this.dragon.rootTimer > 0;
+    const wasChilledOrFrozen = this.dragon.slowTimer > 0 || this.dragon.freezeTimer > 0;
+    const wasImpaired = wasChilledOrFrozen || this.dragon.rootTimer > 0;
+    const hitCenter = this.dragon.getHitCenter();
 
     let bonusDmg = 0;
     const combo = rm && rm.combo;
     if (combo) {
-      if (combo.effect === 'burn_detonate' && wasBurning) bonusDmg += combo.bonusDamage;
-      if (combo.effect === 'status_bonus' && wasImpaired) bonusDmg += combo.bonusDamage;
+      if (combo.effect === 'burn_detonate' && wasBurning) {
+        bonusDmg += combo.bonusDamage;
+        this.particles.spawnBurst(hitCenter, {
+          count: 14, color: 0xff6b2b, secondaryColor: 0xffe082, speed: 6.2, upward: 2.2, life: 0.4
+        });
+      }
+      if (
+        combo.effect === 'thermal_shock' &&
+        wasChilledOrFrozen &&
+        (spell.element === 'fire' || (rm && rm.bonusBurnDps > 0))
+      ) {
+        bonusDmg += combo.bonusDamage;
+        this.particles.spawnBurst(hitCenter, {
+          count: 14, color: 0x67d8ff, secondaryColor: 0xff7b39, speed: 6.4, upward: 2.4, life: 0.42
+        });
+      }
+      if (combo.effect === 'status_bonus' && wasImpaired) {
+        bonusDmg += combo.bonusDamage;
+        this.particles.spawnBurst(hitCenter, {
+          count: 14, color: 0xb784ff, secondaryColor: 0x67d8ff, speed: 6.4, upward: 2.4, life: 0.42
+        });
+      }
+      if (combo.effect === 'crit_burn' && isCrit) {
+        this.particles.spawnBurst(hitCenter, {
+          count: 18, color: 0xb784ff, secondaryColor: 0xff6b2b, speed: 6.8, upward: 2.8, life: 0.48
+        });
+      }
       if (combo.effect === 'burn_heal' && wasBurning) this.player.heal(combo.healOnHit);
       if (combo.effect === 'crit_heal' && isCrit) this.player.heal(combo.healOnCrit);
       if (combo.effect === 'crit_cd_trim' && isCrit) {
@@ -809,7 +881,7 @@ export class GameEngine {
     });
   }
 
-  _spawnShadowDecoy(pos, damage, duration, aoeRadius) {
+  _spawnShadowDecoy(pos, damage, duration, aoeRadius, isCrit = false) {
     if (this.activeDecoy) {
       this._disposeObject3D(this.activeDecoy.mesh);
       this.activeDecoy = null;
@@ -817,7 +889,7 @@ export class GameEngine {
     const mesh = createDecoyMesh();
     mesh.position.set(pos.x, 0, pos.z);
     this.scene.add(mesh);
-    this.activeDecoy = { mesh, position: pos.clone(), timer: duration, damage, aoeRadius };
+    this.activeDecoy = { mesh, position: pos.clone(), timer: duration, damage, aoeRadius, isCrit };
   }
 
   _spawnExpandingRingFx(pos, radius, color, duration) {
@@ -866,7 +938,7 @@ export class GameEngine {
         });
         if (this.dragon && this.dragon.alive) {
           if (this.dragon.position.distanceTo(dPos) <= this.activeDecoy.aoeRadius + this.dragon.bodyRadius) {
-            this._applySpellHitToDragon(SPELLS.mirage_step, this.activeDecoy.damage, false, this.player.runeMods, true);
+            this._applySpellHitToDragon(SPELLS.mirage_step, this.activeDecoy.damage, Boolean(this.activeDecoy.isCrit), this.player.runeMods, true);
           }
         }
         this._disposeObject3D(this.activeDecoy.mesh);
