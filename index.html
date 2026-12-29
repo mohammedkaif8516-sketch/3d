@@ -37,7 +37,7 @@
         </div>
 
         <p id="menu-save-info" class="save-info"></p>
-        <p class="phase-tag">Phase 1 Playable Build · Enchanted Forest Boss Trial</p>
+        <p class="phase-tag">Phase 2 Build · 6 Wands, Runes, Combos & Alchemy</p>
       </div>
     </section>
 
@@ -62,6 +62,8 @@
       </div>
 
       <div id="hud-top-right">
+        <button type="button" id="btn-inventory-hud" class="hud-icon-btn" title="Grimoire: Wands & Runes (I)">✦ Wands</button>
+        <button type="button" id="btn-brewing-hud" class="hud-icon-btn" title="Alchemy Cauldron (B)">⚗ Brew</button>
         <button type="button" id="btn-lockon-hud" class="hud-icon-btn" title="Toggle Lock-On (Tab)">
           ◎ <span id="lockon-state-text">Free</span>
         </button>
@@ -72,6 +74,7 @@
         <div class="vital-group">
           <div class="bar-track hp-track">
             <div id="hp-fill" class="bar-fill hp-fill"></div>
+            <div id="shield-fill" class="bar-fill shield-fill"></div>
             <span id="hp-text" class="bar-label">100 / 100 HP</span>
           </div>
           <div class="bar-track mana-track">
@@ -83,11 +86,12 @@
             <span class="bar-label small">Dodge</span>
           </div>
         </div>
+        <div id="potion-belt" class="potion-belt"></div>
         <div id="status-effects" class="status-row"></div>
       </div>
 
       <div id="hud-bottom-right">
-        <div id="wand-card" class="wand-card">
+        <div id="wand-card" class="wand-card interactive-card" title="Click or press R to cycle unlocked wands">
           <div class="wand-card-top">
             <span id="wand-name" class="wand-name">Embertwig</span>
             <span id="wand-element" class="wand-elem">FIRE</span>
@@ -106,7 +110,7 @@
           </div>
         </div>
         <div id="controls-hint" class="controls-hint">
-          WASD Move · Mouse Aim · LMB Cast · RMB/Q Flare · Space Dodge · Tab Lock-On · Esc Pause
+          WASD Move · LMB/RMB Cast · Space Dodge · R Swap Wand · 1-5 Potions · I Grimoire · B Brew · Tab Lock
         </div>
       </div>
 
@@ -135,6 +139,8 @@
         <div class="modal-actions">
           <button type="button" id="btn-resume" class="btn-primary">Resume</button>
           <button type="button" id="btn-restart" class="btn-secondary">Restart Trial</button>
+          <button type="button" id="btn-pause-inventory" class="btn-secondary">Wands & Runes (I)</button>
+          <button type="button" id="btn-pause-brewing" class="btn-secondary">Brewing Cauldron (B)</button>
           <button type="button" id="btn-pause-settings" class="btn-secondary">Settings</button>
           <button type="button" id="btn-reset-save" class="btn-danger">Reset Saved Progress</button>
           <button type="button" id="btn-quit-menu" class="btn-secondary">Main Menu</button>
@@ -204,6 +210,49 @@
         <div class="modal-actions">
           <button type="button" id="btn-end-retry" class="btn-primary">Play Again</button>
           <button type="button" id="btn-end-menu" class="btn-secondary">Main Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inventory / Grimoire Modal (Phase 2) -->
+    <section id="inventory-modal" class="screen-overlay hidden">
+      <div class="modal-panel xwide">
+        <div class="modal-top-bar">
+          <h2>Runewing Grimoire</h2>
+          <span class="essence-pill">✦ Essence: <strong id="inv-essence">0</strong></span>
+        </div>
+
+        <h3 class="section-subhead">Wands & Upgrades</h3>
+        <div id="inv-wands-grid" class="grimoire-grid"></div>
+
+        <h3 class="section-subhead">Equipped Wand Rune Sockets</h3>
+        <div id="inv-rune-sockets" class="rune-sockets-row"></div>
+        <div id="inv-combo-box" class="combo-box"></div>
+        <div id="inv-runes-list" class="runes-grid"></div>
+
+        <div class="modal-actions row-actions">
+          <button type="button" id="btn-grant-test-kit" class="btn-secondary">Grant Phase 2 Test Kit</button>
+          <button type="button" id="btn-close-inventory" class="btn-primary">Done</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Brewing Cauldron Modal (Phase 2) -->
+    <section id="brewing-modal" class="screen-overlay hidden">
+      <div class="modal-panel xwide">
+        <div class="modal-top-bar">
+          <h2>Alchemy Cauldron</h2>
+          <span class="essence-pill">Collect glowing herbs in the clearing</span>
+        </div>
+
+        <h3 class="section-subhead">Ingredient Pouch</h3>
+        <div id="brew-ingredients-pouch" class="ing-pouch"></div>
+
+        <h3 class="section-subhead">Potion Recipes (Keys 1–5)</h3>
+        <div id="brew-recipes-list" class="recipes-list"></div>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-close-brewing" class="btn-primary">Close Cauldron</button>
         </div>
       </div>
     </section>

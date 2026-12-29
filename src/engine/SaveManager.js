@@ -32,15 +32,16 @@ export class SaveManager {
         showFps: false,
         forceTouchControls: false
       },
+      // Phase 2 starter runes & alchemy pouch
       player: {
         unlockedWands: ['embertwig'],
         equippedWand: 'embertwig',
         wandLevels: { embertwig: 1 },
         essence: 0,
-        unlockedRunes: [],
+        unlockedRunes: ['ignis_echo', 'zephyr_haste'],
         socketedRunes: { embertwig: [null, null] },
-        ingredients: {},
-        potions: {}
+        ingredients: { sunleaf: 3, dew_moss: 3, frost_crystal: 1 },
+        potions: { health_elixir: 1, mana_tonic: 1 }
       },
       progress: {
         currentLevelId: 'forest_boss_1',
@@ -85,6 +86,18 @@ export class SaveManager {
       player: {
         ...defaults.player,
         ...(saved.player || {}),
+        unlockedRunes:
+          saved.player && Array.isArray(saved.player.unlockedRunes) && saved.player.unlockedRunes.length > 0
+            ? saved.player.unlockedRunes
+            : defaults.player.unlockedRunes,
+        ingredients:
+          saved.player && saved.player.ingredients && Object.keys(saved.player.ingredients).length > 0
+            ? saved.player.ingredients
+            : { ...defaults.player.ingredients },
+        potions:
+          saved.player && saved.player.potions && Object.keys(saved.player.potions).length > 0
+            ? saved.player.potions
+            : { ...defaults.player.potions },
         wandLevels: {
           ...defaults.player.wandLevels,
           ...((saved.player && saved.player.wandLevels) || {})

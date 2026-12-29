@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { BIOMES, DIFFICULTIES, LEVELS } from '../data/levels.js';
 import { DRAGONS } from '../data/dragons.js';
+import { WANDS, WAND_ORDER } from '../data/wands.js';
+import { RUNES, RUNE_ORDER } from '../data/runes.js';
+import { INGREDIENT_ORDER, POTION_ORDER } from '../data/potions.js';
+import { SPELLS } from '../data/spells.js';
+import { RuneSystem } from '../systems/RuneSystem.js';
+import { PotionSystem } from '../systems/PotionSystem.js';
+import { createDecoyMesh, createLightningBoltMesh } from './ProceduralAssets.js';
 import { getPresetConfig } from './GraphicsSettings.js';
 import { Renderer } from './Renderer.js';
 import { CameraRig } from './CameraRig.js';
@@ -12,12 +19,19 @@ import { Dragon } from '../entities/Dragon.js';
 import { Projectile } from '../entities/Projectile.js';
 
 export class GameEngine {
-  constructor({ canvas, audio, saveManager, saveState, ui }) {
+  constructor({ canvas, audio, saveManager, saveState, ui, inventoryUI, brewingUI }) {
     this.canvas = canvas;
     this.audio = audio;
     this.saveManager = saveManager;
     this.saveState = saveState;
     this.ui = ui;
+    this.inventoryUI = inventoryUI;
+    this.brewingUI = brewingUI;
+    this.runeSystem = new RuneSystem();
+    this.potionSystem = new PotionSystem();
+    this.activeDecoy = null;
+    this.activeFxMeshes = [];
+    this.modalOpen = null;
 
     this.presetConfig = getPresetConfig(saveState.settings.graphicsPreset);
 
@@ -75,10 +89,9 @@ export class GameEngine {
     this.arena.build(this.currentLevel, this.currentBiome, this.presetConfig);
     this.particles.clear();
 
-    this.player.equipWand(
-      this.saveState.player.equippedWand,
-      this.saveState.player.wandLevels[this.saveState.player.equippedWand] || 1
-    );
+    this._clearTempWorldFx();
+    this.potionSystem.resetBuffs();
+    this._syncPlayerWand();
     this.player.reset(this.currentLevel.playerSpawn, this.difficulty);
 
     const dragonData = DRAGONS[this.currentLevel.dragonId];
@@ -111,6 +124,167 @@ export class GameEngine {
 
   restartRun() {
     this.startRun(this.currentLevel.id);
+  }
+
+  _syncPlayerWand() {
+    const wid = this.saveState.player.equippedWand || 'embertwig';
+    const lv = (this.saveState.player.wandLevels && this.saveState.player.wandLevels[wid]) || 1;
+    const mods = this.runeSystem.computeModifiers(this.saveState, wid);
+    this.player.equipWand(wid, lv, mods);
+  }
+
+  openInventory() {
+    if (this.mode === 'menu' || this.mode === 'ended') return;
+    this.closeModals();
+    this.modalOpen = 'inventory';
+    this.mode = 'paused';
+    this.input.setGameplayActive(false);
+    this.ui.hidePauseMenu();
+    if (this.inventoryUI) this.inventoryUI.open(this.saveState, this.runeSystem);
+  }
+
+  openBrewing() {
+    if (this.mode === 'menu' || this.mode === 'ended') return;
+    this.closeModals();
+    this.modalOpen = 'brewing';
+    this.mode = 'paused';
+    this.input.setGameplayActive(false);
+    this.ui.hidePauseMenu();
+    if (this.brewingUI) this.brewingUI.open(this.saveState, this.potionSystem);
+  }
+
+  closeModals() {
+    if (this.inventoryUI) this.inventoryUI.close();
+    if (this.brewingUI) this.brewingUI.close();
+    if (this.modalOpen) {
+      this.modalOpen = null;
+      if (this.mode === 'paused') {
+        this.mode = 'playing';
+        this.input.setGameplayActive(true);
+      }
+    }
+  }
+
+  equipWand(wandId) {
+    if (!this.saveState.player.unlockedWands.includes(wandId)) return;
+    this.saveState.player.equippedWand = wandId;
+    this._syncPlayerWand();
+    this.saveManager.save(this.saveState);
+    this.ui.showToast('Equipped ' + WANDS[wandId].name);
+    if (this.inventoryUI && this.inventoryUI.isOpen) {
+      this.inventoryUI.render(this.saveState, this.runeSystem);
+    }
+  }
+
+  cycleWand(delta = 1) {
+    const unlocked = this.saveState.player.unlockedWands || ['embertwig'];
+    if (unlocked.length <= 1) return;
+    const idx = unlocked.indexOf(this.saveState.player.equippedWand);
+    const nextIdx = (idx + delta + unlocked.length) % unlocked.length;
+    this.audio.playUiClick();
+    this.equipWand(unlocked[nextIdx]);
+  }
+
+  unlockWand(wandId) {
+    const w = WANDS[wandId];
+    if (!w || this.saveState.player.unlockedWands.includes(wandId)) return;
+    if ((this.saveState.player.essence || 0) < w.unlockCost) return;
+    this.saveState.player.essence -= w.unlockCost;
+    this.saveState.player.unlockedWands.push(wandId);
+    this.saveState.player.wandLevels[wandId] = 1;
+    this.saveState.player.equippedWand = wandId;
+    this._syncPlayerWand();
+    this.saveManager.save(this.saveState);
+    this.audio.playPickup();
+    this.ui.showToast('Attuned ' + w.name + '!');
+    if (this.inventoryUI && this.inventoryUI.isOpen) {
+      this.inventoryUI.render(this.saveState, this.runeSystem);
+    }
+  }
+
+  upgradeWand(wandId) {
+    const w = WANDS[wandId];
+    if (!w) return;
+    const curLv = this.saveState.player.wandLevels[wandId] || 1;
+    const nextUpg = w.upgrades[curLv];
+    if (!nextUpg || (this.saveState.player.essence || 0) < nextUpg.cost) return;
+    this.saveState.player.essence -= nextUpg.cost;
+    this.saveState.player.wandLevels[wandId] = nextUpg.level;
+    this._syncPlayerWand();
+    this.saveManager.save(this.saveState);
+    this.audio.playPickup();
+    this.ui.showToast(w.name + ' upgraded to ' + nextUpg.name + '!');
+    if (this.inventoryUI && this.inventoryUI.isOpen) {
+      this.inventoryUI.render(this.saveState, this.runeSystem);
+    }
+  }
+
+  socketRune(wandId, slotIndex, runeId) {
+    if (this.runeSystem.socketRune(this.saveState, wandId, slotIndex, runeId)) {
+      this._syncPlayerWand();
+      this.saveManager.save(this.saveState);
+      const mods = this.runeSystem.computeModifiers(this.saveState, wandId);
+      if (mods.combo) {
+        this.ui.showToast('✦ Rune Combo Active: ' + mods.combo.name);
+      }
+      if (this.inventoryUI && this.inventoryUI.isOpen) {
+        this.inventoryUI.render(this.saveState, this.runeSystem);
+      }
+    }
+  }
+
+  brewPotion(potionId) {
+    if (this.potionSystem.brew(potionId, this.saveState)) {
+      this.audio.playBrew();
+      this.saveManager.save(this.saveState);
+      if (this.brewingUI && this.brewingUI.isOpen) {
+        this.brewingUI.render(this.saveState, this.potionSystem);
+      }
+    }
+  }
+
+  usePotionSlot(slotIndex) {
+    if (this.mode !== 'playing') return;
+    const potId = POTION_ORDER[slotIndex];
+    if (!potId) return;
+    const res = this.potionSystem.consume(potId, this.saveState, this.player);
+    if (res.ok) {
+      this.audio.playDrink();
+      this.saveManager.save(this.saveState);
+      this.ui.showToast('Drank ' + res.potion.name);
+      this.particles.spawnBurst(
+        new THREE.Vector3(this.player.position.x, 1.3, this.player.position.z),
+        { count: 16, color: 0xffe082, speed: 3.6, upward: 2.5, life: 0.45 }
+      );
+    } else if (res.reason === 'empty') {
+      this.ui.showToast('No ' + res.potion.name + ' left — press B to brew!');
+    } else if (res.reason === 'full_hp') {
+      this.ui.showToast('HP is already full.');
+    } else if (res.reason === 'full_mana') {
+      this.ui.showToast('Mana is already full.');
+    }
+  }
+
+  grantPhase2TestKit() {
+    this.saveState.player.unlockedWands = [...WAND_ORDER];
+    for (const wid of WAND_ORDER) {
+      if (!this.saveState.player.wandLevels[wid]) this.saveState.player.wandLevels[wid] = 1;
+    }
+    this.saveState.player.unlockedRunes = [...RUNE_ORDER];
+    this.saveState.player.essence = Math.max(this.saveState.player.essence || 0, 600);
+    for (const ingId of INGREDIENT_ORDER) {
+      this.saveState.player.ingredients[ingId] = Math.max(this.saveState.player.ingredients[ingId] || 0, 5);
+    }
+    for (const potId of POTION_ORDER) {
+      this.saveState.player.potions[potId] = Math.max(this.saveState.player.potions[potId] || 0, 2);
+    }
+    this._syncPlayerWand();
+    this.saveManager.save(this.saveState);
+    this.audio.playPickup();
+    this.ui.showToast('Test Kit granted: All 6 Wands, 6 Runes, Herbs & Potions!');
+    if (this.inventoryUI && this.inventoryUI.isOpen) {
+      this.inventoryUI.render(this.saveState, this.runeSystem);
+    }
   }
 
   pause() {
@@ -197,6 +371,10 @@ export class GameEngine {
     const actions = this.input.consumeFrameActions();
 
     if (actions.pausePressed) {
+      if (this.modalOpen) {
+        this.closeModals();
+        return;
+      }
       if (this.mode === 'playing') {
         this.pause();
         return;
@@ -205,6 +383,18 @@ export class GameEngine {
         this.resume();
         return;
       }
+    }
+
+    if (actions.inventoryPressed && (this.mode === 'playing' || this.modalOpen === 'inventory')) {
+      if (this.modalOpen === 'inventory') this.closeModals();
+      else this.openInventory();
+      return;
+    }
+
+    if (actions.brewingPressed && (this.mode === 'playing' || this.modalOpen === 'brewing')) {
+      if (this.modalOpen === 'brewing') this.closeModals();
+      else this.openBrewing();
+      return;
     }
 
     // Always animate forest atmosphere and particles softly in menu
@@ -231,6 +421,15 @@ export class GameEngine {
     if (actions.lockTogglePressed) {
       this.toggleLockOn();
     }
+    if (actions.cycleWandDelta !== 0) {
+      this.cycleWand(actions.cycleWandDelta > 0 ? 1 : -1);
+    }
+    if (actions.potionSlotPressed >= 0) {
+      this.usePotionSlot(actions.potionSlotPressed);
+    }
+
+    this.potionSystem.update(dt, this.player);
+    this._updateTempWorldFx(dt);
 
     // Movement relative to camera basis
     this.input.sampleMovement();
@@ -243,6 +442,10 @@ export class GameEngine {
     if (actions.dodgePressed) {
       if (this.player.tryDodge(this._moveVec)) {
         this.audio.playDodge();
+        const combo = this.player.runeMods && this.player.runeMods.combo;
+        if (combo && combo.effect === 'dodge_refund') {
+          this.player.mana = Math.min(this.player.maxMana, this.player.mana + combo.manaOnDodge);
+        }
         this.particles.spawnBurst(
           new THREE.Vector3(this.player.position.x, 0.6, this.player.position.z),
           { count: 12, color: 0xb784ff, speed: 4.5, upward: 1.5, life: 0.35 }
@@ -277,9 +480,22 @@ export class GameEngine {
       this.arena.getPillars()
     );
 
+    // Harvest nearby alchemy ingredients
+    const picked = this.arena.collectNearbyIngredients(this.player.position, 2.1);
+    for (const node of picked) {
+      this.potionSystem.addIngredient(this.saveState, node.id, 1);
+      this.audio.playPickup();
+      this.ui.showToast('Gathered ' + node.data.name);
+      this.particles.spawnBurst(
+        new THREE.Vector3(node.x, 0.8, node.z),
+        { count: 12, color: node.data.color, speed: 3.8, upward: 2.2, life: 0.4 }
+      );
+    }
+
     this._updateProjectiles(dt);
 
     if (this.dragon) {
+      const decoyPos = this.activeDecoy ? this.activeDecoy.position : null;
       this.dragon.update(dt, this.player, this.currentLevel.arenaRadius, this.particles, {
         onTelegraph: () => {
           this.audio.playDragonTelegraph();
@@ -289,13 +505,24 @@ export class GameEngine {
           this.cameraRig.addShake(atk.type === 'meteors' ? 0.42 : 0.28, 0.25);
         },
         onHitPlayer: (damage) => {
-          if (this.player.takeDamage(damage)) {
-            this.audio.playPlayerHit();
-            this.cameraRig.addShake(0.5, 0.28);
-            this.particles.spawnBurst(
-              new THREE.Vector3(this.player.position.x, 1.2, this.player.position.z),
-              { count: 14, color: 0xff4d6d, speed: 5, upward: 2.5, life: 0.42 }
-            );
+          const hitRes = this.player.takeDamage(damage);
+          if (hitRes && hitRes.hit) {
+            if (hitRes.reflected && this.dragon && this.dragon.alive) {
+              this.audio.playReflect();
+              const origin = this.player.getWandTipPosition();
+              const dir = this.dragon.getHitCenter().sub(origin).normalize();
+              const refProj = new Projectile(this.scene, SPELLS.sunlance, origin, dir, hitRes.reflectDamage / SPELLS.sunlance.damage, { speedMult: 1.35 });
+              this.projectiles.push(refProj);
+              this.ui.showToast('✦ Aegis Prism reflected the strike!');
+            }
+            if (hitRes.hpDamaged) {
+              this.audio.playPlayerHit();
+              this.cameraRig.addShake(0.5, 0.28);
+              this.particles.spawnBurst(
+                new THREE.Vector3(this.player.position.x, 1.2, this.player.position.z),
+                { count: 14, color: 0xff4d6d, speed: 5, upward: 2.5, life: 0.42 }
+              );
+            }
             if (!this.player.alive) {
               this._finishRun(false);
             }
@@ -316,7 +543,7 @@ export class GameEngine {
             life: 0.75
           });
         }
-      });
+      }, decoyPos);
 
       if (!this.dragon.alive && this.mode === 'playing') {
         this._finishRun(true);
@@ -340,7 +567,9 @@ export class GameEngine {
       dragon: this.dragon,
       lockOnEnabled: this.lockOnEnabled,
       fps: this.renderer.getFps(),
-      showFps: this.saveState.settings.showFps
+      showFps: this.saveState.settings.showFps,
+      saveState: this.saveState,
+      buffPills: this.potionSystem.getActiveBuffPills(this.player)
     });
   }
 
@@ -352,22 +581,126 @@ export class GameEngine {
       return;
     }
 
-    const origin = this.player.getWandTipPosition();
-    const target = aimPoint.clone();
-    const dir = target.sub(origin);
-    if (dir.lengthSq() < 0.01) {
-      dir.set(-Math.sin(this.player.facingYaw), 0, -Math.cos(this.player.facingYaw));
+    const spell = cast.spell;
+    const rm = cast.runeMods;
+    const combo = rm && rm.combo;
+
+    if (isSpecial && combo) {
+      if (combo.effect === 'special_speed') {
+        this.potionSystem.grantTempSpeed(combo.speedBoost, combo.duration);
+      } else if (combo.effect === 'special_shield') {
+        this.player.grantShield(combo.shieldOnSpecial, 8, false);
+      }
     }
-    dir.normalize();
 
-    const proj = new Projectile(this.scene, cast.spell, origin, dir, cast.damageMult);
-    this.projectiles.push(proj);
+    const origin = this.player.getWandTipPosition();
+    const baseDir = aimPoint.clone().sub(origin);
+    if (baseDir.lengthSq() < 0.01) {
+      baseDir.set(-Math.sin(this.player.facingYaw), 0, -Math.cos(this.player.facingYaw));
+    }
+    baseDir.normalize();
 
-    this.audio.playCast(cast.spell.element, isSpecial);
+    this.audio.playCast(spell.element, isSpecial);
+
+    if (spell.type === 'frost_nova') {
+      const radius = spell.aoeRadius * (rm ? rm.aoeMult : 1.0);
+      this._spawnExpandingRingFx(this.player.position, radius, spell.color, 0.45);
+      this.particles.spawnBurst(new THREE.Vector3(this.player.position.x, 1.0, this.player.position.z), {
+        count: 34, color: spell.color, secondaryColor: 0xffffff, speed: 8.5, upward: 2.2, life: 0.55
+      });
+      if (this.dragon && this.dragon.alive) {
+        const d = this.player.position.distanceTo(this.dragon.position);
+        if (d <= radius + this.dragon.bodyRadius) {
+          this._applySpellHitToDragon(spell, spell.damage * cast.damageMult, cast.isCrit, rm, true);
+        }
+      }
+      this.cameraRig.addShake(0.28, 0.22);
+      return;
+    }
+
+    if (spell.type === 'chain_lightning') {
+      if (this.dragon && this.dragon.alive) {
+        const dCenter = this.dragon.getHitCenter();
+        this._spawnTempMesh(createLightningBoltMesh(origin, dCenter, spell.color), 0.28);
+        let totalDmg = spell.damage;
+        const pillars = this.arena.getPillars();
+        let chains = 0;
+        for (const p of pillars) {
+          const pPos = new THREE.Vector3(p.x, 3.6, p.z);
+          if (pPos.distanceTo(dCenter) <= spell.aoeRadius && chains < 3) {
+            chains++;
+            totalDmg += spell.chainBonusPerPillar || 14;
+            this._spawnTempMesh(createLightningBoltMesh(dCenter, pPos, 0xffffff), 0.28);
+            this.particles.spawnBurst(pPos, { count: 10, color: spell.color, speed: 4.5, upward: 1.5, life: 0.35 });
+          }
+        }
+        this._applySpellHitToDragon(spell, totalDmg * cast.damageMult, cast.isCrit, rm, true);
+        this.cameraRig.addShake(0.32, 0.22);
+      }
+      return;
+    }
+
+    if (spell.type === 'sanctuary_root') {
+      this.player.heal(spell.healAmount || 24);
+      this._spawnExpandingRingFx(this.player.position, spell.aoeRadius, spell.color, 1.4);
+      this.particles.spawnBurst(new THREE.Vector3(this.player.position.x, 1.0, this.player.position.z), {
+        count: 24, color: spell.color, secondaryColor: 0xd4ff9e, speed: 4.2, upward: 3.4, life: 0.65, gravity: 0
+      });
+      if (this.dragon && this.dragon.alive) {
+        this._applySpellHitToDragon(spell, spell.damage * cast.damageMult, cast.isCrit, rm, true);
+        this.ui.showToast('Sylvaris rooted by Verdant Sanctuary!');
+      }
+      return;
+    }
+
+    if (spell.type === 'shadow_blink') {
+      this.audio.playTeleport();
+      const oldPos = this.player.position.clone();
+      this._spawnShadowDecoy(oldPos, spell.damage * cast.damageMult, spell.decoyDuration || 4.2, spell.aoeRadius * (rm ? rm.aoeMult : 1.0));
+      const blinkDir = this._moveVec.lengthSq() > 0.05
+        ? this._moveVec.clone().normalize()
+        : new THREE.Vector3(baseDir.x, 0, baseDir.z).normalize();
+      this.player.position.addScaledVector(blinkDir, spell.blinkDistance || 10.5);
+      const maxR = this.currentLevel.arenaRadius - this.player.radius - 0.8;
+      if (this.player.position.length() > maxR) this.player.position.setLength(maxR);
+      this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.45);
+      this.particles.spawnBurst(new THREE.Vector3(this.player.position.x, 1.1, this.player.position.z), {
+        count: 20, color: spell.color, secondaryColor: spell.trailColor, speed: 5.5, upward: 2, life: 0.4
+      });
+      return;
+    }
+
+    if (spell.type === 'light_reflect') {
+      this.player.grantShield(spell.shieldAmount || 42, spell.duration || 5.5, true, spell.damage * cast.damageMult);
+      this.audio.playReflect();
+      this.particles.spawnBurst(new THREE.Vector3(this.player.position.x, 1.3, this.player.position.z), {
+        count: 22, color: spell.color, secondaryColor: 0xffffff, speed: 4.5, upward: 2.2, life: 0.45, gravity: 0
+      });
+      return;
+    }
+
+    // Standard & Multi-projectile spells (including Split Prism rune)
+    const baseCount = spell.projectileCount || 1;
+    const totalCount = isSpecial ? baseCount : baseCount + (rm ? rm.extraProjectiles : 0);
+    const spread = Math.max(spell.spreadAngle || 0, rm ? rm.spreadAngle : 0) || 0.14;
+
+    for (let i = 0; i < totalCount; i++) {
+      const offset = totalCount > 1 ? (i - (totalCount - 1) * 0.5) * spread : 0;
+      const dir = baseDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), offset);
+      const proj = new Projectile(this.scene, spell, origin, dir, cast.damageMult, {
+        speedMult: rm ? rm.projectileSpeedMult : 1.0,
+        aoeMult: rm ? rm.aoeMult : 1.0,
+        homingStrength: rm ? rm.homingStrength : 0,
+        isCrit: cast.isCrit,
+        runeMods: rm
+      });
+      this.projectiles.push(proj);
+    }
+
     this.particles.spawnBurst(origin, {
       count: isSpecial ? 14 : 6,
-      color: cast.spell.color,
-      secondaryColor: cast.spell.trailColor,
+      color: spell.color,
+      secondaryColor: spell.trailColor,
       speed: isSpecial ? 4.8 : 2.8,
       upward: 0.8,
       life: 0.25,
@@ -378,13 +711,138 @@ export class GameEngine {
     }
   }
 
+  _applySpellHitToDragon(spell, rawDamage, isCrit, rm, isSpecial) {
+    if (!this.dragon || !this.dragon.alive) return;
+    const wasBurning = this.dragon.burnTimer > 0;
+    const wasImpaired = this.dragon.slowTimer > 0 || this.dragon.freezeTimer > 0 || this.dragon.rootTimer > 0;
+
+    let bonusDmg = 0;
+    const combo = rm && rm.combo;
+    if (combo) {
+      if (combo.effect === 'burn_detonate' && wasBurning) bonusDmg += combo.bonusDamage;
+      if (combo.effect === 'status_bonus' && wasImpaired) bonusDmg += combo.bonusDamage;
+      if (combo.effect === 'burn_heal' && wasBurning) this.player.heal(combo.healOnHit);
+      if (combo.effect === 'crit_heal' && isCrit) this.player.heal(combo.healOnCrit);
+      if (combo.effect === 'crit_cd_trim' && isCrit) {
+        this.player.specialCooldown = Math.max(0, this.player.specialCooldown - combo.cdTrimOnCrit);
+      }
+    }
+
+    const effects = [];
+    if (spell.statusEffect) {
+      const cloned = { ...spell.statusEffect };
+      if (cloned.type === 'burn' && rm && rm.burnDurationMult) {
+        cloned.duration *= rm.burnDurationMult;
+      }
+      effects.push(cloned);
+    }
+    if (rm && rm.bonusBurnDps > 0) {
+      effects.push({ type: 'burn', dps: rm.bonusBurnDps, duration: 3.0 * (rm.burnDurationMult || 1) });
+    }
+    if (rm && rm.chillOnHit) {
+      effects.push({ type: 'slow', factor: 0.75, duration: 2.6 });
+    }
+
+    const res = this.dragon.takeDamage(rawDamage + bonusDmg, spell.element, effects);
+    this.damageDealtTotal += res.dealt;
+    if (rm && rm.manaOnHit > 0) {
+      this.player.mana = Math.min(this.player.maxMana, this.player.mana + rm.manaOnHit);
+    }
+    this.audio.playImpact(isSpecial || isCrit, res.isWeakness);
+    if (isSpecial) this.cameraRig.addShake(0.35, 0.22);
+    if (res.phaseChanged) {
+      this.audio.playPhaseShift();
+      this.cameraRig.addShake(0.65, 0.45);
+      if (this.dragon.phase.announcement) this.ui.showToast(this.dragon.phase.announcement);
+    }
+  }
+
+  _spawnShadowDecoy(pos, damage, duration, aoeRadius) {
+    if (this.activeDecoy) {
+      this.scene.remove(this.activeDecoy.mesh);
+      this.activeDecoy = null;
+    }
+    const mesh = createDecoyMesh();
+    mesh.position.set(pos.x, 0, pos.z);
+    this.scene.add(mesh);
+    this.activeDecoy = { mesh, position: pos.clone(), timer: duration, damage, aoeRadius };
+  }
+
+  _spawnExpandingRingFx(pos, radius, color, duration) {
+    const geo = new THREE.RingGeometry(Math.max(0.2, radius - 0.5), radius, 36);
+    geo.rotateX(-Math.PI * 0.5);
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos.x, 0.14, pos.z);
+    mesh.scale.set(0.15, 1, 0.15);
+    this.scene.add(mesh);
+    this.activeFxMeshes.push({ mesh, timer: duration, maxTime: duration, expand: true });
+  }
+
+  _spawnTempMesh(mesh, duration) {
+    this.scene.add(mesh);
+    this.activeFxMeshes.push({ mesh, timer: duration, maxTime: duration, expand: false });
+  }
+
+  _updateTempWorldFx(dt) {
+    for (let i = this.activeFxMeshes.length - 1; i >= 0; i--) {
+      const fx = this.activeFxMeshes[i];
+      fx.timer -= dt;
+      const t = 1 - Math.max(0, fx.timer / fx.maxTime);
+      if (fx.expand) {
+        const s = 0.15 + t * 0.85;
+        fx.mesh.scale.set(s, 1, s);
+      }
+      if (fx.mesh.material) fx.mesh.material.opacity = (1 - t) * 0.8;
+      if (fx.timer <= 0) {
+        this.scene.remove(fx.mesh);
+        if (fx.mesh.geometry) fx.mesh.geometry.dispose();
+        if (fx.mesh.material) fx.mesh.material.dispose();
+        this.activeFxMeshes.splice(i, 1);
+      }
+    }
+
+    if (this.activeDecoy) {
+      this.activeDecoy.timer -= dt;
+      this.activeDecoy.mesh.rotation.y += dt * 3;
+      const hitByDragon = this.dragon && this.dragon.alive &&
+        this.dragon.position.distanceTo(this.activeDecoy.position) <= this.dragon.bodyRadius + 1.4;
+      if (this.activeDecoy.timer <= 0 || hitByDragon) {
+        const dPos = this.activeDecoy.position.clone();
+        this.particles.spawnBurst(new THREE.Vector3(dPos.x, 1.2, dPos.z), {
+          count: 32, color: 0x8b5cf6, secondaryColor: 0x22d3ee, speed: 7.5, upward: 3.5, life: 0.55
+        });
+        if (this.dragon && this.dragon.alive) {
+          if (this.dragon.position.distanceTo(dPos) <= this.activeDecoy.aoeRadius + this.dragon.bodyRadius) {
+            this._applySpellHitToDragon(SPELLS.mirage_step, this.activeDecoy.damage, false, this.player.runeMods, true);
+          }
+        }
+        this.scene.remove(this.activeDecoy.mesh);
+        this.activeDecoy = null;
+      }
+    }
+  }
+
+  _clearTempWorldFx() {
+    for (const fx of this.activeFxMeshes) {
+      this.scene.remove(fx.mesh);
+      if (fx.mesh.geometry) fx.mesh.geometry.dispose();
+      if (fx.mesh.material) fx.mesh.material.dispose();
+    }
+    this.activeFxMeshes = [];
+    if (this.activeDecoy) {
+      this.scene.remove(this.activeDecoy.mesh);
+      this.activeDecoy = null;
+    }
+  }
+
   _updateProjectiles(dt) {
     const pillars = this.arena.getPillars();
     const dragonCenter = this.dragon && this.dragon.alive ? this.dragon.getHitCenter() : null;
 
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      p.update(dt, this.particles);
+      p.update(dt, this.particles, dragonCenter);
 
       let hitDragon = false;
       let hitPillar = false;
@@ -411,31 +869,18 @@ export class GameEngine {
       }
 
       if (!p.alive) {
-        const isSpecial = p.spell.aoeRadius > 0;
+        const isSpecial = p.aoeRadius > 0;
         const hitPos = p.position.clone();
 
-        // Check AoE splash even if projectile detonated near dragon or pillar
         if (!hitDragon && isSpecial && dragonCenter) {
-          const splashDist = this.dragon.bodyRadius + p.spell.aoeRadius;
+          const splashDist = this.dragon.bodyRadius + p.aoeRadius;
           if (hitPos.distanceToSquared(dragonCenter) <= splashDist * splashDist) {
             hitDragon = true;
           }
         }
 
         if (hitDragon && this.dragon && this.dragon.alive) {
-          const res = this.dragon.takeDamage(p.damage, p.spell.element, p.spell.statusEffect);
-          this.damageDealtTotal += res.dealt;
-          this.audio.playImpact(isSpecial, res.isWeakness);
-          if (isSpecial) {
-            this.cameraRig.addShake(0.35, 0.22);
-          }
-          if (res.phaseChanged) {
-            this.audio.playPhaseShift();
-            this.cameraRig.addShake(0.65, 0.45);
-            if (this.dragon.phase.announcement) {
-              this.ui.showToast(this.dragon.phase.announcement);
-            }
-          }
+          this._applySpellHitToDragon(p.spell, p.damage, p.isCrit, p.extra.runeMods, isSpecial);
         } else if (hitPillar) {
           this.audio.playImpact(false, false);
         }
@@ -493,6 +938,12 @@ export class GameEngine {
         !this.saveState.progress.shards.includes(this.currentLevel.unlocksShard)
       ) {
         this.saveState.progress.shards.push(this.currentLevel.unlocksShard);
+      }
+      // Reward next locked rune on victory
+      const nextRune = RUNE_ORDER.find((r) => !this.saveState.player.unlockedRunes.includes(r));
+      if (nextRune) {
+        this.saveState.player.unlockedRunes.push(nextRune);
+        this.ui.showToast('Unlocked ' + RUNES[nextRune].name + '!');
       }
       const prevBest = this.saveState.progress.bestTimes[this.currentLevel.id];
       if (!prevBest || this.runTime < prevBest) {

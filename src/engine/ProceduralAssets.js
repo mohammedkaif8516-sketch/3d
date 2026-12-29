@@ -160,46 +160,79 @@ export function createRuneDiscTexture(hexColor = 0xb774ff) {
 
 export function createWandMesh(wandData) {
   const group = new THREE.Group();
-  const length = (wandData.visual && wandData.visual.length) || 1.15;
+  const vis = wandData.visual || {};
+  const length = vis.length || 1.15;
 
-  const shaftGeo = new THREE.CylinderGeometry(0.032, 0.055, length, 8);
+  const shaftGeo = new THREE.CylinderGeometry(0.032, 0.056, length, 8);
   const shaftMat = new THREE.MeshStandardMaterial({
     color: wandData.woodColor || 0x4e2d20,
-    roughness: 0.78,
-    metalness: 0.1
+    roughness: 0.74,
+    metalness: 0.14
   });
   const shaft = new THREE.Mesh(shaftGeo, shaftMat);
   shaft.position.y = length * 0.5;
   shaft.castShadow = true;
   group.add(shaft);
 
-  // Decorative collar ring
-  const ringGeo = new THREE.TorusGeometry(0.085, 0.018, 6, 14);
+  const ringCount = vis.ringCount || 1;
   const ringMat = new THREE.MeshStandardMaterial({
-    color: 0xd9b36c,
-    roughness: 0.35,
-    metalness: 0.7
+    color: wandData.element === 'frost' ? 0xcceeff : 0xd9b36c,
+    roughness: 0.3,
+    metalness: 0.75
   });
-  const ring = new THREE.Mesh(ringGeo, ringMat);
-  ring.position.y = length - 0.08;
-  ring.rotation.x = Math.PI * 0.5;
-  group.add(ring);
+  for (let i = 0; i < ringCount; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.08 + i * 0.015, 0.016, 6, 14), ringMat);
+    ring.position.y = length - 0.08 - i * 0.12;
+    ring.rotation.x = Math.PI * 0.5;
+    group.add(ring);
+  }
 
-  // Glowing crystal focus tip
-  const crystalGeo = new THREE.OctahedronGeometry(0.11, 0);
+  let crystalGeo;
+  if (vis.crystalShape === 'icosahedron') {
+    crystalGeo = new THREE.IcosahedronGeometry(0.115, 0);
+  } else if (vis.crystalShape === 'dodecahedron') {
+    crystalGeo = new THREE.DodecahedronGeometry(0.115, 0);
+  } else {
+    crystalGeo = new THREE.OctahedronGeometry(0.115, 0);
+  }
   const crystalMat = new THREE.MeshStandardMaterial({
     color: wandData.accentColor || 0xffd166,
     emissive: wandData.color || 0xff6b2b,
-    emissiveIntensity: 1.8,
+    emissiveIntensity: 1.9,
     roughness: 0.15,
-    metalness: 0.1
+    metalness: 0.12
   });
   const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-  crystal.position.y = length + 0.1;
+  crystal.position.y = length + 0.11;
   group.add(crystal);
 
+  // Element-specific ornament
+  if (vis.ornament === 'radiant_halo' || vis.ornament === 'storm_coils') {
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.18, 0.018, 6, 18),
+      new THREE.MeshBasicMaterial({ color: wandData.accentColor || 0xffffff })
+    );
+    halo.position.y = length + 0.11;
+    halo.rotation.x = vis.ornament === 'radiant_halo' ? 0 : Math.PI * 0.35;
+    group.add(halo);
+  } else if (vis.ornament === 'frost_fins' || vis.ornament === 'shadow_blades') {
+    for (const side of [-1, 1]) {
+      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.24, 4), crystalMat);
+      fin.position.set(side * 0.11, length + 0.04, 0);
+      fin.rotation.z = side * -0.45;
+      group.add(fin);
+    }
+  } else if (vis.ornament === 'vine_crown') {
+    const crown = new THREE.Mesh(
+      new THREE.TorusKnotGeometry(0.09, 0.018, 24, 5, 2, 3),
+      new THREE.MeshStandardMaterial({ color: 0x3fa85c, roughness: 0.6 })
+    );
+    crown.position.y = length - 0.02;
+    group.add(crown);
+  }
+
   const tipMarker = new THREE.Object3D();
-  tipMarker.position.set(0, length + 0.18, 0);
+  tipMarker.position.set(0, length + 0.2, 0);
   group.add(tipMarker);
 
   return { group, crystal, tipMarker };
@@ -472,4 +505,116 @@ export function createWarningLine(length, width, color = 0xff9f43) {
   group.add(fill, progress);
   group.position.y = 0.09;
   return { group, progress, fillMat };
+}
+
+export function createIngredientMesh(ingredientData) {
+  const group = new THREE.Group();
+  const col = ingredientData.color || 0x56d67a;
+
+  const orb = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: col,
+      emissiveIntensity: 1.7,
+      roughness: 0.2
+    })
+  );
+  orb.position.y = 0.72;
+  group.add(orb);
+
+  const ringGeo = new THREE.RingGeometry(0.45, 0.62, 20);
+  ringGeo.rotateX(-Math.PI * 0.5);
+  const ring = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  ring.position.y = 0.06;
+  group.add(ring);
+
+  return { group, orb };
+}
+
+export function createDecoyMesh() {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x8b5cf6,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 1.5,
+    transparent: true,
+    opacity: 0.68,
+    roughness: 0.2
+  });
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.55, 8), mat);
+  body.position.y = 0.85;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mat);
+  head.position.y = 1.82;
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.85, 0.04, 6, 20),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.8 })
+  );
+  ring.rotation.x = Math.PI * 0.5;
+  ring.position.y = 0.15;
+  group.add(body, head, ring);
+  return group;
+}
+
+export function createShieldMesh(color = 0xffe082) {
+  const mesh = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.38, 1),
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.8,
+      transparent: true,
+      opacity: 0.28,
+      wireframe: true,
+      depthWrite: false
+    })
+  );
+  mesh.position.y = 1.15;
+  mesh.visible = false;
+  return mesh;
+}
+
+export function createVineCageMesh() {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x45c46a,
+    emissive: 0x277a3f,
+    emissiveIntensity: 0.7,
+    roughness: 0.6
+  });
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(2.6 - i * 0.25, 0.12, 6, 20), mat);
+    ring.rotation.x = Math.PI * 0.5 + (i - 1) * 0.18;
+    ring.position.y = 0.9 + i * 0.85;
+    group.add(ring);
+  }
+  group.visible = false;
+  return group;
+}
+
+export function createLightningBoltMesh(start, end, color = 0xd8b4fe) {
+  const points = [];
+  const segs = 7;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const p = new THREE.Vector3().lerpVectors(start, end, t);
+    if (i > 0 && i < segs) {
+      p.x += (Math.random() - 0.5) * 1.15;
+      p.y += (Math.random() - 0.5) * 0.85;
+      p.z += (Math.random() - 0.5) * 1.15;
+    }
+    points.push(p);
+  }
+  const geo = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 });
+  return new THREE.Line(geo, mat);
 }

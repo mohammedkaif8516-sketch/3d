@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  createVineCageMesh,
   createWarningCone,
   createWarningLine,
   createWarningRing
@@ -36,6 +37,10 @@ export class Dragon {
     this.burnTimer = 0;
     this.burnDps = 0;
     this.burnTickAccum = 0;
+    this.slowTimer = 0;
+    this.slowFactor = 1.0;
+    this.freezeTimer = 0;
+    this.rootTimer = 0;
 
     this.hitFlashTimer = 0;
     this.animTime = 0;
@@ -45,6 +50,8 @@ export class Dragon {
     this.parts = {};
     this.flashMaterials = [];
     this.mesh = this._buildDragonModel(dragonData.colors);
+    this.vineCage = createVineCageMesh();
+    this.mesh.add(this.vineCage);
     this.mesh.position.copy(this.position);
     this.scene.add(this.mesh);
   }
@@ -278,6 +285,11 @@ export class Dragon {
     this.warningText = '';
     this.burnTimer = 0;
     this.burnDps = 0;
+    this.slowTimer = 0;
+    this.slowFactor = 1.0;
+    this.freezeTimer = 0;
+    this.rootTimer = 0;
+    if (this.vineCage) this.vineCage.visible = false;
     this.hitFlashTimer = 0;
 
     this.position.set(spawnPos.x, 0, spawnPos.z);
@@ -310,9 +322,22 @@ export class Dragon {
     this.hp = Math.max(0, this.hp - dealt);
     this.hitFlashTimer = 0.14;
 
-    if (statusEffect && statusEffect.type === 'burn') {
-      this.burnTimer = Math.max(this.burnTimer, statusEffect.duration);
-      this.burnDps = Math.max(this.burnDps, statusEffect.dps * mult);
+    const effects = Array.isArray(statusEffect) ? statusEffect : (statusEffect ? [statusEffect] : []);
+    for (const ef of effects) {
+      if (!ef) continue;
+      if (ef.type === 'burn') {
+        this.burnTimer = Math.max(this.burnTimer, ef.duration);
+        this.burnDps = Math.max(this.burnDps, ef.dps * mult);
+      } else if (ef.type === 'slow') {
+        this.slowTimer = Math.max(this.slowTimer, ef.duration);
+        this.slowFactor = Math.min(this.slowFactor, ef.factor || 0.65);
+      } else if (ef.type === 'freeze') {
+        this.freezeTimer = Math.max(this.freezeTimer, ef.duration);
+        this.slowTimer = Math.max(this.slowTimer, ef.duration + 1.5);
+        this.slowFactor = Math.min(this.slowFactor, 0.62);
+      } else if (ef.type === 'root') {
+        this.rootTimer = Math.max(this.rootTimer, ef.duration);
+      }
     }
 
     let phaseChanged = false;
@@ -456,7 +481,7 @@ export class Dragon {
     }
   }
 
-  update(dt, player, arenaRadius, particles, callbacks) {
+  update(dt, player, arenaRadius, particles, callbacks, aggroTargetPos = null) {
     this.animTime += dt;
 
     // Handle defeat animation
@@ -492,14 +517,38 @@ export class Dragon {
       }
     }
 
+    // Status timers
+    if (this.slowTimer > 0) {
+      this.slowTimer = Math.max(0, this.slowTimer - dt);
+      if (this.slowTimer <= 0) this.slowFactor = 1.0;
+    }
+    if (this.rootTimer > 0) {
+      this.rootTimer = Math.max(0, this.rootTimer - dt);
+    }
+    if (this.vineCage) {
+      this.vineCage.visible = this.rootTimer > 0;
+      if (this.vineCage.visible) this.vineCage.rotation.y += dt * 0.8;
+    }
+    if (this.freezeTimer > 0) {
+      this.freezeTimer = Math.max(0, this.freezeTimer - dt);
+      for (const m of this.flashMaterials) {
+        m.emissive.setHex(0x67d8ff);
+        m.emissiveIntensity = 0.65;
+      }
+      return;
+    }
+
+    const spdScale = this.slowTimer > 0 ? this.slowFactor : 1.0;
+
     // Cooldown ticks
     for (const key of Object.keys(this.attackCooldowns)) {
-      this.attackCooldowns[key] = Math.max(0, this.attackCooldowns[key] - dt);
+      this.attackCooldowns[key] = Math.max(0, this.attackCooldowns[key] - dt * spdScale);
     }
-    this.decisionCooldown = Math.max(0, this.decisionCooldown - dt);
+    this.decisionCooldown = Math.max(0, this.decisionCooldown - dt * spdScale);
 
-    const dx = player.position.x - this.position.x;
-    const dz = player.position.z - this.position.z;
+    const targetPos = aggroTargetPos || player.position;
+    const dx = targetPos.x - this.position.x;
+    const dz = targetPos.z - this.position.z;
     const distToPlayer = Math.hypot(dx, dz);
     const desiredYaw = Math.atan2(dx, dz);
 
@@ -514,24 +563,26 @@ export class Dragon {
     if (this.state === 'chase') {
       turnTowardPlayer(1.0);
       const desiredRange = 9.0;
-      const moveSpd = this.data.moveSpeed * this.phase.speedMult;
-      if (distToPlayer > desiredRange) {
-        this.position.x += Math.sin(this.facingYaw) * moveSpd * dt;
-        this.position.z += Math.cos(this.facingYaw) * moveSpd * dt;
-      } else if (distToPlayer < 4.5) {
-        this.position.x -= Math.sin(this.facingYaw) * moveSpd * 0.45 * dt;
-        this.position.z -= Math.cos(this.facingYaw) * moveSpd * 0.45 * dt;
-      } else {
-        // Gentle strafe orbit
-        const strafe = this.currentPhaseIndex > 0 ? 0.55 : 0.35;
-        this.position.x += Math.cos(this.facingYaw) * moveSpd * strafe * dt;
-        this.position.z -= Math.sin(this.facingYaw) * moveSpd * strafe * dt;
+      const moveSpd = this.data.moveSpeed * this.phase.speedMult * spdScale;
+      if (this.rootTimer <= 0) {
+        if (distToPlayer > desiredRange) {
+          this.position.x += Math.sin(this.facingYaw) * moveSpd * dt;
+          this.position.z += Math.cos(this.facingYaw) * moveSpd * dt;
+        } else if (distToPlayer < 4.5) {
+          this.position.x -= Math.sin(this.facingYaw) * moveSpd * 0.45 * dt;
+          this.position.z -= Math.cos(this.facingYaw) * moveSpd * 0.45 * dt;
+        } else {
+          // Gentle strafe orbit
+          const strafe = this.currentPhaseIndex > 0 ? 0.55 : 0.35;
+          this.position.x += Math.cos(this.facingYaw) * moveSpd * strafe * dt;
+          this.position.z -= Math.sin(this.facingYaw) * moveSpd * strafe * dt;
+        }
       }
 
       if (this.decisionCooldown <= 0 && player.alive) {
         const chosen = this._selectAttack(distToPlayer);
         if (chosen) {
-          this._beginAttack(chosen, player.position, arenaRadius, callbacks);
+          this._beginAttack(chosen, targetPos, arenaRadius, callbacks);
         } else {
           this.decisionCooldown = 0.5;
         }
@@ -613,7 +664,9 @@ export class Dragon {
 
       if (atk.type === 'lunge') {
         const t = THREE.MathUtils.clamp(1 - this.stateTimer / Math.max(0.05, atk.activeTime), 0, 1);
-        this.position.lerpVectors(this.lungeStart, this.lungeEnd, t);
+        if (this.rootTimer <= 0) {
+          this.position.lerpVectors(this.lungeStart, this.lungeEnd, t);
+        }
         if (!this.attackHasDealtDamage) {
           const dist = Math.hypot(player.position.x - this.position.x, player.position.z - this.position.z);
           if (dist <= this.bodyRadius + player.radius + 0.55) {
@@ -676,6 +729,11 @@ export class Dragon {
       for (const m of this.flashMaterials) {
         m.emissive.setHex(0xff8c42);
         m.emissiveIntensity = intensity;
+      }
+    } else if (this.slowTimer > 0) {
+      for (const m of this.flashMaterials) {
+        m.emissive.setHex(0x45b8e6);
+        m.emissiveIntensity = 0.28;
       }
     } else {
       for (const m of this.flashMaterials) {

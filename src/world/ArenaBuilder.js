@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { INGREDIENTS, INGREDIENT_ORDER } from '../data/potions.js';
 import {
   createGroundTexture,
+  createIngredientMesh,
   createRuneDiscTexture,
   createRunePillar
 } from '../engine/ProceduralAssets.js';
@@ -19,6 +21,7 @@ export class ArenaBuilder {
     this.runeDisc = null;
     this.floatingCaps = [];
     this.pillars = [];
+    this.ingredientNodes = [];
 
     this.treeTrunkInstanced = null;
     this.treeCanopyLowerInstanced = null;
@@ -47,7 +50,56 @@ export class ArenaBuilder {
     this._buildLights(biomeData, presetConfig);
     this._buildGround(levelData, biomeData);
     this._buildPillars(levelData, biomeData);
+    this._buildIngredients(levelData);
     this._buildVegetation(levelData, biomeData, presetConfig);
+  }
+
+  _buildIngredients(levelData) {
+    this.ingredientNodes = [];
+    const r = (levelData.arenaRadius || 27) * 0.78;
+    // Place 8 glowing harvestable alchemy ingredients around the clearing
+    const spawns = [
+      'sunleaf', 'dew_moss', 'frost_crystal', 'cinder_ash',
+      'abyss_pearl', 'storm_feather', 'sunleaf', 'dew_moss'
+    ];
+    spawns.forEach((ingId, idx) => {
+      const data = INGREDIENTS[ingId] || INGREDIENTS[INGREDIENT_ORDER[0]];
+      const angle = (idx / spawns.length) * Math.PI * 2 + 0.35;
+      const dist = r * (0.72 + (idx % 2) * 0.18);
+      const x = Math.cos(angle) * dist;
+      const z = Math.sin(angle) * dist;
+      const { group, orb } = createIngredientMesh(data);
+      group.position.set(x, 0, z);
+      this.root.add(group);
+      this.ingredientNodes.push({
+        id: ingId,
+        data,
+        x,
+        z,
+        group,
+        orb,
+        collected: false,
+        respawnTimer: 0,
+        phase: idx * 0.9
+      });
+    });
+  }
+
+  collectNearbyIngredients(playerPos, pickupRadius = 2.0) {
+    const picked = [];
+    const rSq = pickupRadius * pickupRadius;
+    for (const node of this.ingredientNodes) {
+      if (node.collected) continue;
+      const dx = playerPos.x - node.x;
+      const dz = playerPos.z - node.z;
+      if (dx * dx + dz * dz <= rSq) {
+        node.collected = true;
+        node.respawnTimer = 26;
+        node.group.visible = false;
+        picked.push(node);
+      }
+    }
+    return picked;
   }
 
   _buildSkyDome(biomeData) {
@@ -315,6 +367,18 @@ export class ArenaBuilder {
       item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.2 + item.phase) * 0.22;
       item.mesh.rotation.y += dt * 0.9;
     }
+    for (const node of this.ingredientNodes) {
+      if (node.collected) {
+        node.respawnTimer -= dt;
+        if (node.respawnTimer <= 0) {
+          node.collected = false;
+          node.group.visible = true;
+        }
+      } else {
+        node.orb.position.y = 0.72 + Math.sin(elapsed * 2.8 + node.phase) * 0.16;
+        node.orb.rotation.y += dt * 1.8;
+      }
+    }
   }
 
   getPillars() {
@@ -335,6 +399,7 @@ export class ArenaBuilder {
     }
     this.pillars = [];
     this.floatingCaps = [];
+    this.ingredientNodes = [];
     this.treeTrunkInstanced = null;
     this.treeCanopyLowerInstanced = null;
     this.treeCanopyUpperInstanced = null;

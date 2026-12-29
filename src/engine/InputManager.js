@@ -20,6 +20,10 @@ export class InputManager {
     this.dodgePressed = false;
     this.lockTogglePressed = false;
     this.pausePressed = false;
+    this.potionSlotPressed = -1;
+    this.inventoryPressed = false;
+    this.brewingPressed = false;
+    this.cycleWandDelta = 0;
 
     this.gameplayActive = false;
     this.isTouchDevice =
@@ -54,6 +58,14 @@ export class InputManager {
         this.pausePressed = true;
         return;
       }
+      if (!e.repeat && e.code === 'KeyI') {
+        this.inventoryPressed = true;
+        return;
+      }
+      if (!e.repeat && e.code === 'KeyB') {
+        this.brewingPressed = true;
+        return;
+      }
       if (!this.gameplayActive) return;
 
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
@@ -63,6 +75,12 @@ export class InputManager {
         if (e.code === 'Space' || e.code === 'ShiftLeft') this.dodgePressed = true;
         if (e.code === 'KeyQ' || e.code === 'KeyE') this.specialPressed = true;
         if (e.code === 'Tab' || e.code === 'KeyF') this.lockTogglePressed = true;
+        if (e.code === 'KeyR') this.cycleWandDelta += 1;
+        if (e.code === 'Digit1') this.potionSlotPressed = 0;
+        if (e.code === 'Digit2') this.potionSlotPressed = 1;
+        if (e.code === 'Digit3') this.potionSlotPressed = 2;
+        if (e.code === 'Digit4') this.potionSlotPressed = 3;
+        if (e.code === 'Digit5') this.potionSlotPressed = 4;
       }
       this.keys.add(e.code);
     });
@@ -79,6 +97,12 @@ export class InputManager {
     });
 
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.canvas.addEventListener('wheel', (e) => {
+      if (!this.gameplayActive) return;
+      if (Math.abs(e.deltaY) > 6) {
+        this.cycleWandDelta += e.deltaY > 0 ? 1 : -1;
+      }
+    }, { passive: true });
 
     window.addEventListener('mousemove', (e) => {
       this.mouseScreen.x = e.clientX;
@@ -308,6 +332,10 @@ export class InputManager {
       dodgePressed: this.dodgePressed,
       lockTogglePressed: this.lockTogglePressed,
       pausePressed: this.pausePressed,
+      potionSlotPressed: this.potionSlotPressed,
+      inventoryPressed: this.inventoryPressed,
+      brewingPressed: this.brewingPressed,
+      cycleWandDelta: this.cycleWandDelta,
       aimYawDelta: this.aimYawDelta,
       aimPitchDelta: this.aimPitchDelta
     };
@@ -317,6 +345,10 @@ export class InputManager {
     this.dodgePressed = false;
     this.lockTogglePressed = false;
     this.pausePressed = false;
+    this.potionSlotPressed = -1;
+    this.inventoryPressed = false;
+    this.brewingPressed = false;
+    this.cycleWandDelta = 0;
     this.aimYawDelta = 0;
     this.aimPitchDelta = 0;
 

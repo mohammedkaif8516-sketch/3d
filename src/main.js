@@ -2,6 +2,8 @@ import './style.css';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { SaveManager } from './engine/SaveManager.js';
 import { UIManager } from './ui/UIManager.js';
+import { InventoryUI } from './ui/InventoryUI.js';
+import { BrewingUI } from './ui/BrewingUI.js';
 import { GameEngine } from './engine/GameEngine.js';
 
 function bootstrap() {
@@ -13,12 +15,32 @@ function bootstrap() {
   audio.setVolume(saveState.settings.volume ?? 0.7);
 
   const ui = new UIManager();
+  const inventoryUI = new InventoryUI();
+  const brewingUI = new BrewingUI();
   const engine = new GameEngine({
     canvas,
     audio,
     saveManager,
     saveState,
-    ui
+    ui,
+    inventoryUI,
+    brewingUI
+  });
+
+  inventoryUI.bindHandlers({
+    onUiClick: () => audio.playUiClick(),
+    onClose: () => engine.closeModals(),
+    onEquipWand: (wandId) => engine.equipWand(wandId),
+    onUnlockWand: (wandId) => engine.unlockWand(wandId),
+    onUpgradeWand: (wandId) => engine.upgradeWand(wandId),
+    onSocketRune: (wandId, slotIdx, runeId) => engine.socketRune(wandId, slotIdx, runeId),
+    onGrantTestKit: () => engine.grantPhase2TestKit()
+  });
+
+  brewingUI.bindHandlers({
+    onUiClick: () => audio.playUiClick(),
+    onClose: () => engine.closeModals(),
+    onBrew: (potionId) => engine.brewPotion(potionId)
   });
 
   ui.bindHandlers({
@@ -30,6 +52,10 @@ function bootstrap() {
     onQuitToMenu: () => engine.returnToMenu(),
     onResetSave: () => engine.resetSave(),
     onToggleLockOn: () => engine.toggleLockOn(),
+    onOpenInventory: () => engine.openInventory(),
+    onOpenBrewing: () => engine.openBrewing(),
+    onCycleWand: () => engine.cycleWand(1),
+    onUsePotionSlot: (slotIdx) => engine.usePotionSlot(slotIdx),
     onSelectDifficulty: (diff) => engine.applyDifficulty(diff),
     onSelectPreset: (preset) => engine.applyGraphicsPreset(preset),
     onSettingsPatch: (patch) => engine.applySettingsPatch(patch)

@@ -1,4 +1,5 @@
 import { GRAPHICS_PRESETS } from '../engine/GraphicsSettings.js';
+import { POTIONS, POTION_ORDER } from '../data/potions.js';
 
 export class UIManager {
   constructor() {
@@ -22,18 +23,23 @@ export class UIManager {
       bossHpText: document.getElementById('boss-hp-text'),
       bossWarning: document.getElementById('boss-warning'),
 
+      btnInventoryHud: document.getElementById('btn-inventory-hud'),
+      btnBrewingHud: document.getElementById('btn-brewing-hud'),
       btnLockOnHud: document.getElementById('btn-lockon-hud'),
       lockOnStateText: document.getElementById('lockon-state-text'),
       btnPause: document.getElementById('btn-pause'),
       btnTouchLock: document.getElementById('btn-touch-lock'),
 
       hpFill: document.getElementById('hp-fill'),
+      shieldFill: document.getElementById('shield-fill'),
       hpText: document.getElementById('hp-text'),
       manaFill: document.getElementById('mana-fill'),
       manaText: document.getElementById('mana-text'),
       staminaFill: document.getElementById('stamina-fill'),
+      potionBelt: document.getElementById('potion-belt'),
       statusEffects: document.getElementById('status-effects'),
 
+      wandCard: document.getElementById('wand-card'),
       wandName: document.getElementById('wand-name'),
       wandElement: document.getElementById('wand-element'),
       primaryName: document.getElementById('primary-name'),
@@ -46,6 +52,8 @@ export class UIManager {
       pauseMenu: document.getElementById('pause-menu'),
       btnResume: document.getElementById('btn-resume'),
       btnRestart: document.getElementById('btn-restart'),
+      btnPauseInventory: document.getElementById('btn-pause-inventory'),
+      btnPauseBrewing: document.getElementById('btn-pause-brewing'),
       btnPauseSettings: document.getElementById('btn-pause-settings'),
       btnResetSave: document.getElementById('btn-reset-save'),
       btnQuitMenu: document.getElementById('btn-quit-menu'),
@@ -84,12 +92,20 @@ export class UIManager {
     click(this.el.btnContinue, () => handlers.onStartRun());
     click(this.el.btnNewGame, () => handlers.onStartRun());
     click(this.el.btnMenuSettings, () => this.openSettings('menu'));
+    click(this.el.btnInventoryHud, () => handlers.onOpenInventory());
+    click(this.el.btnBrewingHud, () => handlers.onOpenBrewing());
+    click(this.el.wandCard, () => handlers.onCycleWand());
     click(this.el.btnPause, () => handlers.onPause());
     click(this.el.btnLockOnHud, () => handlers.onToggleLockOn());
 
     click(this.el.btnResume, () => handlers.onResume());
     click(this.el.btnRestart, () => handlers.onRestart());
+    click(this.el.btnPauseInventory, () => handlers.onOpenInventory());
+    click(this.el.btnPauseBrewing, () => handlers.onOpenBrewing());
     click(this.el.btnPauseSettings, () => this.openSettings('pause'));
+
+    this._onUsePotionSlot = handlers.onUsePotionSlot;
+    this._buildPotionBelt();
     click(this.el.btnQuitMenu, () => handlers.onQuitToMenu());
     click(this.el.btnResetSave, () => {
       if (window.confirm('Reset all saved progress, victories, and essence? Graphics settings will be kept.')) {
@@ -263,7 +279,28 @@ export class UIManager {
     }
   }
 
-  updateHud({ player, dragon, lockOnEnabled, fps, showFps }) {
+  _buildPotionBelt() {
+    if (!this.el.potionBelt) return;
+    this.el.potionBelt.innerHTML = '';
+    this._potionSlotEls = [];
+    POTION_ORDER.forEach((potId, idx) => {
+      const p = POTIONS[potId];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'potion-slot-btn';
+      btn.title = p.name + ' (' + p.hotkey + ')';
+      btn.innerHTML =
+        '<span class="potion-slot-key">' + p.hotkey + '·' + p.shortName + '</span>' +
+        '<span class="potion-slot-count" style="color:' + p.color + '">0</span>';
+      btn.addEventListener('click', () => {
+        if (this._onUsePotionSlot) this._onUsePotionSlot(idx);
+      });
+      this.el.potionBelt.appendChild(btn);
+      this._potionSlotEls.push({ btn, countEl: btn.querySelector('.potion-slot-count'), potId });
+    });
+  }
+
+  updateHud({ player, dragon, lockOnEnabled, fps, showFps, saveState, buffPills = [] }) {
     if (showFps) {
       this.el.fpsCounter.classList.remove('hidden');
       this.el.fpsCounter.textContent = `${fps} FPS`;
@@ -279,7 +316,21 @@ export class UIManager {
       : (1 - player.dodgeCooldown / player.dodgeCooldownDuration) * 100;
 
     this.el.hpFill.style.width = `${hpPct}%`;
-    this.el.hpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp} HP`;
+    if (this.el.shieldFill) {
+      const shPct = Math.min(100, (player.shieldHp / Math.max(1, player.maxHp)) * 100);
+      this.el.shieldFill.style.width = `${shPct}%`;
+    }
+    const shText = player.shieldHp > 0 ? ` (+${Math.ceil(player.shieldHp)})` : '';
+    this.el.hpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp} HP${shText}`;
+
+    if (saveState && this._potionSlotEls) {
+      const pots = saveState.player.potions || {};
+      for (const slot of this._potionSlotEls) {
+        const qty = pots[slot.potId] || 0;
+        slot.countEl.textContent = String(qty);
+        slot.btn.disabled = qty <= 0;
+      }
+    }
 
     this.el.manaFill.style.width = `${mpPct}%`;
     this.el.manaText.textContent = `${Math.floor(player.mana)} / ${player.maxMana} MP`;
@@ -325,9 +376,19 @@ export class UIManager {
         this.el.bossWarning.classList.add('hidden');
       }
 
-      this.el.statusEffects.innerHTML = dragon.burnTimer > 0
-        ? `<span class="status-pill">🔥 Sylvaris Burning (${dragon.burnTimer.toFixed(1)}s)</span>`
-        : '';
+      const pills = buffPills.map((b) => `<span class="status-pill ${b.kind}">${b.text}</span>`);
+      if (dragon.burnTimer > 0) {
+        pills.push(`<span class="status-pill">🔥 Burn (${dragon.burnTimer.toFixed(1)}s)</span>`);
+      }
+      if (dragon.freezeTimer > 0) {
+        pills.push(`<span class="status-pill frost">❄ Frozen (${dragon.freezeTimer.toFixed(1)}s)</span>`);
+      } else if (dragon.slowTimer > 0) {
+        pills.push(`<span class="status-pill frost">❄ Chilled (${dragon.slowTimer.toFixed(1)}s)</span>`);
+      }
+      if (dragon.rootTimer > 0) {
+        pills.push(`<span class="status-pill root">🌿 Rooted (${dragon.rootTimer.toFixed(1)}s)</span>`);
+      }
+      this.el.statusEffects.innerHTML = pills.join('');
     }
   }
 

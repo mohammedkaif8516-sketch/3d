@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WANDS } from '../data/wands.js';
 import { SPELLS } from '../data/spells.js';
-import { createMageMesh, createWandMesh } from '../engine/ProceduralAssets.js';
+import { createMageMesh, createShieldMesh, createWandMesh } from '../engine/ProceduralAssets.js';
 
 export class Player {
   constructor(scene, wandId = 'embertwig') {
@@ -30,6 +30,15 @@ export class Player {
     this.walkCycle = 0;
     this.alive = true;
 
+    this.shieldHp = 0;
+    this.maxShieldHp = 0;
+    this.shieldTimer = 0;
+    this.reflectTimer = 0;
+    this.reflectDamage = 0;
+    this.speedBuffMult = 1.0;
+    this.damageBuffMult = 1.0;
+    this.runeMods = null;
+
     this.wandId = wandId;
     this.wandLevel = 1;
     this.wandData = WANDS[wandId] || WANDS.embertwig;
@@ -50,12 +59,16 @@ export class Player {
     this.wandLight = new THREE.PointLight(this.wandData.color, 1.3, 9, 1.6);
     this.wandLight.position.set(0.45, 1.5, -0.5);
     this.mesh.add(this.wandLight);
+
+    this.shieldMesh = createShieldMesh(0xffe082);
+    this.mesh.add(this.shieldMesh);
   }
 
-  equipWand(wandId, level = 1) {
+  equipWand(wandId, level = 1, runeMods = null) {
     this.wandId = wandId;
     this.wandLevel = level;
     this.wandData = WANDS[wandId] || WANDS.embertwig;
+    if (runeMods) this.runeMods = runeMods;
 
     while (this.rig.wandMount.children.length > 0) {
       const c = this.rig.wandMount.children[0];
@@ -79,6 +92,13 @@ export class Player {
     this.specialCooldown = 0;
     this.castAnimTimer = 0;
     this.hitFlashTimer = 0;
+    this.shieldHp = 0;
+    this.maxShieldHp = 0;
+    this.shieldTimer = 0;
+    this.reflectTimer = 0;
+    this.speedBuffMult = 1.0;
+    this.damageBuffMult = 1.0;
+    if (this.shieldMesh) this.shieldMesh.visible = false;
     this.alive = true;
 
     this.position.set(spawnPos.x, 0, spawnPos.z);
@@ -138,32 +158,78 @@ export class Player {
     if (cd > 0) return null;
 
     const upg = this.getUpgradeStats();
-    const cost = Math.max(1, Math.round(spell.manaCost * (1 - (upg.manaDiscount || 0))));
+    const rm = this.runeMods;
+    const manaDisc = Math.min(0.55, (upg.manaDiscount || 0) + (rm ? rm.manaDiscount : 0));
+    const cost = Math.max(1, Math.round(spell.manaCost * (1 - manaDisc)));
     if (this.mana < cost) return { insufficientMana: true };
 
+    const cdMult = rm ? rm.cooldownMult : 1.0;
     this.mana -= cost;
     if (isSpecial) {
-      this.specialCooldown = spell.cooldown;
+      this.specialCooldown = spell.cooldown * cdMult;
+      if (rm && rm.healOnSpecial > 0) this.heal(rm.healOnSpecial);
     } else {
-      this.primaryCooldown = spell.cooldown;
+      this.primaryCooldown = spell.cooldown * cdMult;
     }
     this.castAnimTimer = isSpecial ? 0.34 : 0.18;
 
+    const critChance = (spell.critChance || 0) + (rm ? rm.critChance : 0);
+    const isCrit = critChance > 0 && Math.random() < critChance;
+    const critMult = isCrit ? (rm ? rm.critDamageMult : 1.5) : 1.0;
+    const runeDmg = rm ? rm.damageMult : 1.0;
+
     return {
       spell,
-      damageMult: (this.wandData.baseDamageMult || 1.0) * (upg.damageMult || 1.0)
+      isCrit,
+      runeMods: rm,
+      damageMult: (this.wandData.baseDamageMult || 1.0) * (upg.damageMult || 1.0) * runeDmg * this.damageBuffMult * critMult
     };
   }
 
-  takeDamage(amount) {
-    if (!this.alive || this.invulnTimer > 0) return false;
-    this.hp = Math.max(0, this.hp - amount);
-    this.invulnTimer = 0.55;
-    this.hitFlashTimer = 0.25;
-    if (this.hp <= 0) {
-      this.alive = false;
+  heal(amount) {
+    if (!this.alive || amount <= 0) return;
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+  }
+
+  grantShield(amount, duration = 12, reflect = false, reflectDamage = 45) {
+    this.shieldHp = Math.min(90, Math.max(this.shieldHp, amount));
+    this.maxShieldHp = Math.max(this.maxShieldHp, this.shieldHp);
+    this.shieldTimer = Math.max(this.shieldTimer, duration);
+    if (reflect) {
+      this.reflectTimer = Math.max(this.reflectTimer, duration);
+      this.reflectDamage = reflectDamage;
     }
-    return true;
+    if (this.shieldMesh) {
+      this.shieldMesh.visible = true;
+      this.shieldMesh.material.color.setHex(reflect ? 0xffe082 : 0x7ae2ff);
+      this.shieldMesh.material.emissive.setHex(reflect ? 0xffe082 : 0x7ae2ff);
+    }
+  }
+
+  takeDamage(amount) {
+    if (!this.alive || this.invulnTimer > 0) return { hit: false, reflected: false, reflectDamage: 0 };
+    const reflected = this.reflectTimer > 0;
+    const refDmg = this.reflectDamage;
+
+    let remaining = amount;
+    if (this.shieldHp > 0) {
+      const absorbed = Math.min(this.shieldHp, remaining);
+      this.shieldHp -= absorbed;
+      remaining -= absorbed;
+      if (this.shieldHp <= 0 && this.shieldMesh) {
+        this.shieldMesh.visible = false;
+        this.reflectTimer = 0;
+      }
+    }
+
+    this.invulnTimer = 0.55;
+    if (remaining > 0) {
+      this.hp = Math.max(0, this.hp - remaining);
+      this.hitFlashTimer = 0.25;
+      if (this.hp <= 0) this.alive = false;
+      return { hit: true, reflected, reflectDamage: refDmg, hpDamaged: true };
+    }
+    return { hit: true, reflected, reflectDamage: refDmg, hpDamaged: false };
   }
 
   update(dt, moveVec, aimPoint, arenaRadius, pillars) {
@@ -176,6 +242,22 @@ export class Player {
     this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     this.castAnimTimer = Math.max(0, this.castAnimTimer - dt);
     this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+
+    if (this.shieldTimer > 0) {
+      this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+      if (this.shieldTimer <= 0) {
+        this.shieldHp = 0;
+      }
+    }
+    if (this.reflectTimer > 0) {
+      this.reflectTimer = Math.max(0, this.reflectTimer - dt);
+    }
+    if (this.shieldMesh) {
+      this.shieldMesh.visible = this.shieldHp > 0;
+      if (this.shieldMesh.visible) {
+        this.shieldMesh.rotation.y += dt * 1.4;
+      }
+    }
 
     // Horizontal movement or dodge roll
     if (this.dodgeTimer > 0) {
@@ -191,7 +273,7 @@ export class Player {
 
       const moving = moveVec.lengthSq() > 0.002;
       if (moving) {
-        this.position.addScaledVector(moveVec, this.moveSpeed * dt);
+        this.position.addScaledVector(moveVec, this.moveSpeed * this.speedBuffMult * dt);
         this.walkCycle += dt * 11;
         this.mesh.position.y = Math.abs(Math.sin(this.walkCycle)) * 0.1;
       }

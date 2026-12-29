@@ -778,3 +778,426 @@ input[type="checkbox"] {
     width: min(340px, 66vw);
   }
 }
+
+/* Phase 2 Styles */
+.shield-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: linear-gradient(90deg, rgba(240, 190, 99, 0.55), rgba(255, 240, 178, 0.85));
+  pointer-events: none;
+  width: 0%;
+}
+
+.interactive-card {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.interactive-card:hover {
+  border-color: var(--gold);
+}
+
+.potion-belt {
+  display: flex;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.potion-slot-btn {
+  flex: 1;
+  min-width: 44px;
+  padding: 5px 4px;
+  border-radius: 8px;
+  background: rgba(14, 11, 22, 0.82);
+  border: 1px solid var(--panel-border);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 0.68rem;
+}
+
+.potion-slot-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+
+.potion-slot-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.potion-slot-key {
+  font-size: 0.62rem;
+  color: var(--text-muted);
+}
+
+.potion-slot-count {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-pill.speed {
+  background: rgba(84, 196, 137, 0.25);
+  border-color: rgba(84, 196, 137, 0.6);
+  color: #b8ffe0;
+}
+
+.status-pill.damage {
+  background: rgba(255, 107, 43, 0.25);
+  border-color: rgba(255, 145, 77, 0.65);
+  color: #ffd7b8;
+}
+
+.status-pill.shield {
+  background: rgba(240, 190, 99, 0.24);
+  border-color: rgba(240, 190, 99, 0.7);
+  color: #fff2c2;
+}
+
+.status-pill.frost {
+  background: rgba(103, 216, 255, 0.24);
+  border-color: rgba(103, 216, 255, 0.65);
+  color: #d9f7ff;
+}
+
+.status-pill.root {
+  background: rgba(86, 214, 122, 0.24);
+  border-color: rgba(86, 214, 122, 0.65);
+  color: #d4ffdf;
+}
+
+.modal-panel.xwide {
+  width: min(760px, 95vw);
+  text-align: left;
+  padding: 22px;
+}
+
+.modal-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.modal-top-bar h2 {
+  margin-bottom: 0;
+  text-align: left;
+}
+
+.essence-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(240, 190, 99, 0.14);
+  border: 1px solid rgba(240, 190, 99, 0.4);
+  color: #ffebc0;
+  font-size: 0.82rem;
+}
+
+.section-subhead {
+  font-size: 0.82rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 14px 0 8px;
+}
+
+.grimoire-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 10px;
+}
+
+.grimoire-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.grimoire-card.equipped {
+  border-color: var(--gold);
+  background: rgba(240, 190, 99, 0.08);
+}
+
+.grimoire-card.locked {
+  opacity: 0.82;
+}
+
+.grimoire-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+}
+
+.wand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.elem-tag {
+  margin-left: auto;
+  font-size: 0.66rem;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--text-muted);
+}
+
+.grimoire-desc {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.grimoire-spells {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.73rem;
+  color: #e6dcf7;
+}
+
+.grimoire-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+  align-items: center;
+}
+
+.mini-btn {
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  border-radius: 7px;
+}
+
+.mini-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.max-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--gold);
+  margin-left: auto;
+}
+
+.rune-sockets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.rune-slot-btn {
+  flex: 1;
+  min-width: 165px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.rune-slot-btn.selected {
+  border-color: var(--gold);
+  background: rgba(158, 107, 255, 0.2);
+}
+
+.rune-sym {
+  font-size: 1.25rem;
+  color: var(--gold);
+  width: 24px;
+  text-align: center;
+}
+
+.combo-box {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(255, 255, 255, 0.18);
+  margin-bottom: 10px;
+  font-size: 0.82rem;
+}
+
+.combo-box.active {
+  background: rgba(158, 107, 255, 0.16);
+  border: 1px solid var(--gold);
+}
+
+.combo-box p {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.runes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 7px;
+}
+
+.rune-chip {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rune-chip.socketed {
+  border-color: var(--violet);
+  background: rgba(158, 107, 255, 0.18);
+}
+
+.rune-chip.locked {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rune-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rune-info strong {
+  font-size: 0.78rem;
+}
+
+.rune-info span {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.row-actions {
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.ing-pouch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.ing-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.78rem;
+}
+
+.ing-chip.empty {
+  opacity: 0.5;
+}
+
+.recipes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recipe-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recipe-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.potion-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #130e1d;
+  font-size: 0.82rem;
+  flex-shrink: 0;
+}
+
+.recipe-meta {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.recipe-meta strong {
+  font-size: 0.88rem;
+}
+
+.recipe-meta span {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.owned-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.recipe-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.req-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.req-pill {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+}
+
+.req-pill.ok {
+  background: rgba(84, 196, 137, 0.18);
+  color: #a8ffd0;
+}
+
+.req-pill.miss {
+  background: rgba(217, 70, 70, 0.16);
+  color: #ffaaaa;
+}

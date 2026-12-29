@@ -1,0 +1,14 @@
+# dependencies and build output
+node_modules/
+dist/
+
+# local helper files
+extract.mjs
+part*.md
+
+# logs, env and OS files
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db

@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 
 export class Projectile {
-  constructor(scene, spellData, origin, direction, damageMult = 1.0) {
+  constructor(scene, spellData, origin, direction, damageMult = 1.0, extra = null) {
     this.scene = scene;
     this.spell = spellData;
+    this.extra = extra || {};
     this.damage = spellData.damage * damageMult;
-    this.speed = spellData.speed;
+    this.speed = spellData.speed * (this.extra.speedMult || 1.0);
     this.radius = spellData.radius;
     this.maxDist = spellData.range;
+    this.aoeRadius = (spellData.aoeRadius || 0) * (this.extra.aoeMult || 1.0);
+    this.homingStrength = this.extra.homingStrength || 0;
+    this.isCrit = Boolean(this.extra.isCrit);
     this.traveled = 0;
     this.alive = true;
     this.trailTimer = 0;
@@ -51,8 +55,13 @@ export class Projectile {
     this.scene.add(this.group);
   }
 
-  update(dt, particles) {
+  update(dt, particles, targetPos = null) {
     if (!this.alive) return;
+
+    if (this.homingStrength > 0 && targetPos) {
+      const desired = targetPos.clone().sub(this.position).normalize();
+      this.direction.lerp(desired, Math.min(1, this.homingStrength * dt)).normalize();
+    }
 
     const step = this.speed * dt;
     this.position.addScaledVector(this.direction, step);

@@ -75,7 +75,15 @@ export class AudioEngine {
     const gain = this.ctx.createGain();
     osc.type = isSpecial ? 'sawtooth' : 'triangle';
 
-    const baseFreq = element === 'fire' ? (isSpecial ? 240 : 410) : 480;
+    const elemFreqMap = {
+      fire: isSpecial ? 240 : 410,
+      frost: isSpecial ? 620 : 780,
+      storm: isSpecial ? 320 : 590,
+      nature: isSpecial ? 350 : 490,
+      shadow: isSpecial ? 190 : 300,
+      light: isSpecial ? 520 : 720
+    };
+    const baseFreq = elemFreqMap[element] || 460;
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(isSpecial ? 95 : 190, now + (isSpecial ? 0.34 : 0.16));
 
@@ -360,5 +368,94 @@ export class AudioEngine {
       }
     }, 500);
     this.ambientNodes = null;
+  }
+
+  playPickup() {
+    this.unlock();
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    [587.33, 880].forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + i * 0.06);
+      gain.gain.setValueAtTime(0.11, now + i * 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.16);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.17);
+    });
+  }
+
+  playBrew() {
+    this.unlock();
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    [340, 460, 620].forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.07;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.35, t + 0.11);
+      gain.gain.setValueAtTime(0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    });
+  }
+
+  playDrink() {
+    this.unlock();
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.18);
+    gain.gain.setValueAtTime(0.13, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  playTeleport() {
+    this.unlock();
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(740, now);
+    osc.frequency.exponentialRampToValueAtTime(160, now + 0.2);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  playReflect() {
+    if (!this._ensureReady()) return;
+    const now = this.ctx.currentTime;
+    [660, 990, 1320].forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + i * 0.03);
+      gain.gain.setValueAtTime(0.12, now + i * 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.22);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now + i * 0.03);
+      osc.stop(now + i * 0.03 + 0.24);
+    });
   }
 }

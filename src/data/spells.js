@@ -1,3 +1,4 @@
+// Phase 2: All 12 Spells Implemented
 export const SPELL_ELEMENTS = {
   fire: { label: 'Fire', color: 0xff6b2b },
   frost: { label: 'Frost', color: 0x67d8ff },
@@ -8,6 +9,7 @@ export const SPELL_ELEMENTS = {
 };
 
 export const SPELLS = {
+  // Fire (Embertwig)
   cinder_bolt: {
     id: 'cinder_bolt',
     name: 'Cinder Bolt',
@@ -22,12 +24,7 @@ export const SPELLS = {
     color: 0xff6a24,
     trailColor: 0xffc857,
     aoeRadius: 0,
-    knockback: 0,
-    statusEffect: {
-      type: 'burn',
-      dps: 7,
-      duration: 3.5
-    },
+    statusEffect: { type: 'burn', dps: 7, duration: 3.5 },
     description: 'Launches a swift lance of ember that scorches targets over time.'
   },
   solar_flare: {
@@ -44,12 +41,196 @@ export const SPELLS = {
     color: 0xff9b26,
     trailColor: 0xfff08a,
     aoeRadius: 4.6,
-    knockback: 4.5,
-    statusEffect: {
-      type: 'burn',
-      dps: 14,
-      duration: 5.0
-    },
+    statusEffect: { type: 'burn', dps: 14, duration: 5.0 },
     description: 'Hurls a volatile orb of fire that detonates in a wide searing blast.'
+  },
+
+  // Frost (Glacier Spire)
+  rime_shard: {
+    id: 'rime_shard',
+    name: 'Rime Shard',
+    element: 'frost',
+    type: 'projectile',
+    damage: 22,
+    manaCost: 6,
+    cooldown: 0.34,
+    speed: 35,
+    radius: 0.32,
+    range: 40,
+    color: 0x67d8ff,
+    trailColor: 0xdff8ff,
+    aoeRadius: 0,
+    statusEffect: { type: 'slow', factor: 0.62, duration: 3.4 },
+    description: 'Hurls crystalline ice that slows dragon movement and attacks.'
+  },
+  permafrost_nova: {
+    id: 'permafrost_nova',
+    name: 'Permafrost Nova',
+    element: 'frost',
+    type: 'frost_nova',
+    damage: 54,
+    manaCost: 28,
+    cooldown: 5.6,
+    speed: 0,
+    radius: 0.5,
+    range: 18,
+    color: 0x7ae2ff,
+    trailColor: 0xffffff,
+    aoeRadius: 11.5,
+    statusEffect: { type: 'freeze', duration: 2.3 },
+    description: 'Unleashes an expanding ring of glacial frost that freezes nearby dragons solid.'
+  },
+
+  // Storm (Stormcaller)
+  arc_lash: {
+    id: 'arc_lash',
+    name: 'Arc Lash',
+    element: 'storm',
+    type: 'projectile',
+    damage: 20,
+    manaCost: 5,
+    cooldown: 0.24,
+    speed: 44,
+    radius: 0.28,
+    range: 42,
+    color: 0xb784ff,
+    trailColor: 0xefe0ff,
+    aoeRadius: 0,
+    statusEffect: null,
+    description: 'Fires an ultra-fast bolt of crackling sky-iron lightning.'
+  },
+  tempest_chain: {
+    id: 'tempest_chain',
+    name: 'Tempest Chain',
+    element: 'storm',
+    type: 'chain_lightning',
+    damage: 48,
+    chainBonusPerPillar: 16,
+    manaCost: 25,
+    cooldown: 4.8,
+    speed: 0,
+    radius: 0.4,
+    range: 34,
+    color: 0xc89bff,
+    trailColor: 0xffffff,
+    aoeRadius: 16,
+    statusEffect: { type: 'slow', factor: 0.78, duration: 2.0 },
+    description: 'Calls instant lightning that arcs from the dragon to nearby rune pillars for amplified shock damage.'
+  },
+
+  // Nature (Briarheart)
+  thorn_volley: {
+    id: 'thorn_volley',
+    name: 'Thorn Volley',
+    element: 'nature',
+    type: 'projectile',
+    damage: 11,
+    projectileCount: 3,
+    spreadAngle: 0.14,
+    manaCost: 7,
+    cooldown: 0.38,
+    speed: 31,
+    radius: 0.24,
+    range: 34,
+    color: 0x56d67a,
+    trailColor: 0xcaff9e,
+    aoeRadius: 0,
+    statusEffect: null,
+    description: 'Fires a fan of three razor thorns woven from living briars.'
+  },
+  verdant_sanctuary: {
+    id: 'verdant_sanctuary',
+    name: 'Verdant Sanctuary',
+    element: 'nature',
+    type: 'sanctuary_root',
+    damage: 34,
+    healAmount: 24,
+    manaCost: 30,
+    cooldown: 7.5,
+    speed: 0,
+    radius: 0.5,
+    range: 30,
+    color: 0x56d67a,
+    trailColor: 0xd4ff9e,
+    aoeRadius: 5.5,
+    statusEffect: { type: 'root', duration: 3.2 },
+    description: 'Entangles the dragon in living roots while blooming a healing sanctuary beneath your feet.'
+  },
+
+  // Shadow (Umbral Needle)
+  dusk_dart: {
+    id: 'dusk_dart',
+    name: 'Dusk Dart',
+    element: 'shadow',
+    type: 'projectile',
+    damage: 25,
+    critChance: 0.22,
+    manaCost: 6,
+    cooldown: 0.3,
+    speed: 39,
+    radius: 0.28,
+    range: 39,
+    color: 0x8b5cf6,
+    trailColor: 0x22d3ee,
+    aoeRadius: 0,
+    statusEffect: null,
+    description: 'Needles of twilight energy with heightened critical strike chance.'
+  },
+  mirage_step: {
+    id: 'mirage_step',
+    name: 'Mirage Step',
+    element: 'shadow',
+    type: 'shadow_blink',
+    damage: 58,
+    blinkDistance: 10.5,
+    decoyDuration: 4.2,
+    manaCost: 24,
+    cooldown: 5.4,
+    speed: 0,
+    radius: 0.5,
+    range: 14,
+    color: 0x8b5cf6,
+    trailColor: 0x22d3ee,
+    aoeRadius: 5.8,
+    statusEffect: null,
+    description: 'Teleports swiftly through shadow, leaving an astral decoy that taunts the dragon and detonates.'
+  },
+
+  // Light (Dawnweaver)
+  sunlance: {
+    id: 'sunlance',
+    name: 'Sunlance',
+    element: 'light',
+    type: 'projectile',
+    damage: 27,
+    manaCost: 7,
+    cooldown: 0.35,
+    speed: 42,
+    radius: 0.34,
+    range: 44,
+    color: 0xffe082,
+    trailColor: 0xffffff,
+    aoeRadius: 0,
+    statusEffect: null,
+    description: 'A focused spear of dawnlight that flies true across the clearing.'
+  },
+  aegis_prism: {
+    id: 'aegis_prism',
+    name: 'Aegis Prism',
+    element: 'light',
+    type: 'light_reflect',
+    damage: 46,
+    shieldAmount: 42,
+    duration: 5.5,
+    manaCost: 28,
+    cooldown: 7.2,
+    speed: 0,
+    radius: 0.5,
+    range: 36,
+    color: 0xffe082,
+    trailColor: 0xffffff,
+    aoeRadius: 0,
+    statusEffect: null,
+    description: 'Envelops Kaelen in a prismatic shield that absorbs hits and reflects radiant counter-lances.'
   }
 };
