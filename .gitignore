@@ -5,6 +5,10 @@ dist/
 # local helper files
 extract.mjs
 part*.md
+bundle.mjs
+.rune*
+patch*
+project*
 
 # logs, env and OS files
 *.log

@@ -300,6 +300,16 @@ export class Dragon {
     this.mesh.visible = true;
   }
 
+  applyDifficulty(difficultyConfig) {
+    if (!difficultyConfig) return;
+    const hpRatio = this.maxHp > 0 ? this.hp / this.maxHp : 1;
+    this.difficulty = difficultyConfig;
+    this.maxHp = Math.round(this.data.maxHp * difficultyConfig.enemyHpMult);
+    if (this.alive) {
+      this.hp = Math.max(1, Math.round(this.maxHp * hpRatio));
+    }
+  }
+
   getHitCenter() {
     return new THREE.Vector3(this.position.x, this.position.y + 2.5, this.position.z);
   }
@@ -415,12 +425,12 @@ export class Dragon {
       if (this.lungeEnd.length() > maxR) {
         this.lungeEnd.setLength(maxR);
       }
-      const dist = this.lungeStart.distanceTo(this.lungeEnd);
+      const dist = Math.max(0.5, this.lungeStart.distanceTo(this.lungeEnd));
       const line = createWarningLine(dist, atk.hitWidth, atk.warningColor);
       line.group.position.set(this.position.x, 0.1, this.position.z);
       line.group.rotation.y = this.facingYaw;
       this.scene.add(line.group);
-      this.telegraphVisuals.push({ ...line, kind: 'line' });
+      this.telegraphVisuals.push({ ...line, kind: 'line', initialLength: dist });
     } else if (atk.type === 'meteors') {
       this.meteorTargets = [];
       const count = this.phase.meteorCount || 2;
@@ -481,7 +491,7 @@ export class Dragon {
     }
   }
 
-  update(dt, player, arenaRadius, particles, callbacks, aggroTargetPos = null) {
+  update(dt, player, arenaRadius, particles, callbacks, aggroTargetPos = null, pillars = []) {
     this.animTime += dt;
 
     // Handle defeat animation
@@ -499,6 +509,9 @@ export class Dragon {
         this.burnTickAccum -= 0.5;
         const tickDmg = this.burnDps * 0.5;
         const res = this.takeDamage(tickDmg, 'burn_dot');
+        if (res.dealt > 0 && callbacks && callbacks.onBurnTick) {
+          callbacks.onBurnTick(res.dealt);
+        }
         if (particles) {
           particles.spawnBurst(this.getHitCenter(), {
             count: 5,
@@ -596,8 +609,25 @@ export class Dragon {
       // Slowly track during early cone/lunge telegraph only
       if ((atk.type === 'cone' || atk.type === 'lunge') && progress < 0.35) {
         turnTowardPlayer(0.45);
-        for (const v of this.telegraphVisuals) {
-          v.group.rotation.y = this.facingYaw;
+        if (atk.type === 'lunge') {
+          const dir = new THREE.Vector3(Math.sin(this.facingYaw), 0, Math.cos(this.facingYaw)).normalize();
+          this.lungeStart.copy(this.position);
+          this.lungeEnd.copy(this.position).addScaledVector(dir, atk.lungeDistance);
+          const maxR = arenaRadius - this.bodyRadius - 1.0;
+          if (this.lungeEnd.length() > maxR) {
+            this.lungeEnd.setLength(maxR);
+          }
+          const newDist = Math.max(0.5, this.lungeStart.distanceTo(this.lungeEnd));
+          for (const v of this.telegraphVisuals) {
+            v.group.rotation.y = this.facingYaw;
+            if (v.initialLength) {
+              v.group.scale.z = newDist / v.initialLength;
+            }
+          }
+        } else {
+          for (const v of this.telegraphVisuals) {
+            v.group.rotation.y = this.facingYaw;
+          }
         }
       }
 
@@ -701,6 +731,20 @@ export class Dragon {
     if (len > maxR) {
       this.position.x = (this.position.x / len) * maxR;
       this.position.z = (this.position.z / len) * maxR;
+    }
+
+    // Resolve stone pillar collisions
+    for (const p of pillars) {
+      const pdx = this.position.x - p.x;
+      const pdz = this.position.z - p.z;
+      const minDist = p.radius + this.bodyRadius * 0.78;
+      const dSq = pdx * pdx + pdz * pdz;
+      if (dSq < minDist * minDist && dSq > 0.0001) {
+        const d = Math.sqrt(dSq);
+        const push = minDist - d;
+        this.position.x += (pdx / d) * push;
+        this.position.z += (pdz / d) * push;
+      }
     }
 
     this.mesh.position.set(this.position.x, 0, this.position.z);

@@ -73,6 +73,13 @@ export class Player {
     while (this.rig.wandMount.children.length > 0) {
       const c = this.rig.wandMount.children[0];
       this.rig.wandMount.remove(c);
+      c.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
     }
     this.wandVisual = createWandMesh(this.wandData);
     this.rig.wandMount.add(this.wandVisual.group);
@@ -106,6 +113,10 @@ export class Player {
     this.mesh.position.copy(this.position);
     this.mesh.rotation.set(0, 0, 0);
     this.mesh.visible = true;
+  }
+
+  applyDifficulty(difficultyConfig) {
+    this.manaRegenRate = 11.5 * (difficultyConfig ? difficultyConfig.manaRegenMult : 1.0);
   }
 
   getPrimarySpell() {

@@ -32,6 +32,8 @@ export class GameEngine {
     this.activeDecoy = null;
     this.activeFxMeshes = [];
     this.modalOpen = null;
+    this.modalReturnToPause = false;
+    this.resumeGraceTimer = 0;
 
     this.presetConfig = getPresetConfig(saveState.settings.graphicsPreset);
 
@@ -107,6 +109,7 @@ export class GameEngine {
   }
 
   startRun(levelId = 'forest_boss_1') {
+    this.closeModals(false);
     this.audio.unlock();
     this.audio.startAmbient();
     this.saveState.hasStarted = true;
@@ -115,6 +118,7 @@ export class GameEngine {
 
     this._loadLevel(levelId);
     this.mode = 'playing';
+    this.resumeGraceTimer = 0.5;
     this.input.setGameplayActive(true);
     this.input.updateTouchVisibility(this.saveState.settings.forceTouchControls);
     this.ui.showGameplayHud();
@@ -134,32 +138,47 @@ export class GameEngine {
   }
 
   openInventory() {
-    if (this.mode === 'menu' || this.mode === 'ended') return;
-    this.closeModals();
+    if (this.mode === 'menu' || this.mode === 'ended' || this.ui.isSettingsOpen()) return;
+    if (!this.modalOpen) {
+      this.modalReturnToPause = this.mode === 'paused';
+    }
+    if (this.brewingUI) this.brewingUI.close();
     this.modalOpen = 'inventory';
     this.mode = 'paused';
     this.input.setGameplayActive(false);
     this.ui.hidePauseMenu();
+    this.ui.hideReticle();
     if (this.inventoryUI) this.inventoryUI.open(this.saveState, this.runeSystem);
   }
 
   openBrewing() {
-    if (this.mode === 'menu' || this.mode === 'ended') return;
-    this.closeModals();
+    if (this.mode === 'menu' || this.mode === 'ended' || this.ui.isSettingsOpen()) return;
+    if (!this.modalOpen) {
+      this.modalReturnToPause = this.mode === 'paused';
+    }
+    if (this.inventoryUI) this.inventoryUI.close();
     this.modalOpen = 'brewing';
     this.mode = 'paused';
     this.input.setGameplayActive(false);
     this.ui.hidePauseMenu();
+    this.ui.hideReticle();
     if (this.brewingUI) this.brewingUI.open(this.saveState, this.potionSystem);
   }
 
-  closeModals() {
+  closeModals(allowResume = true) {
     if (this.inventoryUI) this.inventoryUI.close();
     if (this.brewingUI) this.brewingUI.close();
-    if (this.modalOpen) {
-      this.modalOpen = null;
-      if (this.mode === 'paused') {
+    const hadModal = Boolean(this.modalOpen);
+    const returnToPause = this.modalReturnToPause;
+    this.modalOpen = null;
+    this.modalReturnToPause = false;
+    if (hadModal && allowResume && this.mode === 'paused') {
+      if (returnToPause) {
+        this.ui.showPauseMenu();
+      } else {
         this.mode = 'playing';
+        this.resumeGraceTimer = 0.5;
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.55);
         this.input.setGameplayActive(true);
       }
     }
@@ -296,13 +315,19 @@ export class GameEngine {
 
   resume() {
     if (this.mode !== 'paused') return;
+    if (this.ui.isSettingsOpen()) this.ui.closeSettings();
+    if (this.modalOpen) this.closeModals(false);
     this.mode = 'playing';
+    this.resumeGraceTimer = 0.5;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.55);
     this.input.setGameplayActive(true);
     this.ui.hidePauseMenu();
   }
 
   returnToMenu() {
+    this.closeModals(false);
     this.mode = 'menu';
+    this.resumeGraceTimer = 0;
     this.input.setGameplayActive(false);
     this.audio.stopAmbient();
     this._loadLevel(this.currentLevel.id);
@@ -323,6 +348,8 @@ export class GameEngine {
     if (!DIFFICULTIES[diffId]) return;
     this.saveState.difficulty = diffId;
     this.difficulty = DIFFICULTIES[diffId];
+    if (this.player) this.player.applyDifficulty(this.difficulty);
+    if (this.dragon) this.dragon.applyDifficulty(this.difficulty);
     this.saveManager.save(this.saveState);
   }
 
@@ -371,6 +398,10 @@ export class GameEngine {
     const actions = this.input.consumeFrameActions();
 
     if (actions.pausePressed) {
+      if (this.ui.isSettingsOpen()) {
+        this.ui.closeSettings();
+        return;
+      }
       if (this.modalOpen) {
         this.closeModals();
         return;
@@ -385,13 +416,13 @@ export class GameEngine {
       }
     }
 
-    if (actions.inventoryPressed && (this.mode === 'playing' || this.modalOpen === 'inventory')) {
+    if (actions.inventoryPressed && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
       if (this.modalOpen === 'inventory') this.closeModals();
       else this.openInventory();
       return;
     }
 
-    if (actions.brewingPressed && (this.mode === 'playing' || this.modalOpen === 'brewing')) {
+    if (actions.brewingPressed && !this.ui.isSettingsOpen() && (this.mode === 'playing' || this.mode === 'paused')) {
       if (this.modalOpen === 'brewing') this.closeModals();
       else this.openBrewing();
       return;
@@ -411,9 +442,13 @@ export class GameEngine {
       return;
     }
 
-    if (this.mode !== 'playing') {
+    if (this.mode !== 'playing' || this.modalOpen || this.ui.isAnyOverlayOpen()) {
       this.particles.update(dt);
       return;
+    }
+
+    if (this.resumeGraceTimer > 0) {
+      this.resumeGraceTimer = Math.max(0, this.resumeGraceTimer - dt);
     }
 
     this.runTime += dt;
@@ -496,10 +531,14 @@ export class GameEngine {
 
     if (this.dragon) {
       const decoyPos = this.activeDecoy ? this.activeDecoy.position : null;
-      this.dragon.update(dt, this.player, this.currentLevel.arenaRadius, this.particles, {
-        onTelegraph: () => {
-          this.audio.playDragonTelegraph();
-        },
+      if (this.resumeGraceTimer <= 0) {
+        this.dragon.update(dt, this.player, this.currentLevel.arenaRadius, this.particles, {
+          onBurnTick: (dealt) => {
+            this.damageDealtTotal += dealt;
+          },
+          onTelegraph: () => {
+            this.audio.playDragonTelegraph();
+          },
         onAttackExecute: (atk) => {
           this.audio.playDragonAttack(atk.type);
           this.cameraRig.addShake(atk.type === 'meteors' ? 0.42 : 0.28, 0.25);
@@ -543,7 +582,8 @@ export class GameEngine {
             life: 0.75
           });
         }
-      }, decoyPos);
+        }, decoyPos, this.arena.getPillars());
+      }
 
       if (!this.dragon.alive && this.mode === 'playing') {
         this._finishRun(true);
@@ -757,9 +797,21 @@ export class GameEngine {
     }
   }
 
+  _disposeObject3D(obj) {
+    if (!obj) return;
+    this.scene.remove(obj);
+    obj.traverse((child) => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+        else child.material.dispose();
+      }
+    });
+  }
+
   _spawnShadowDecoy(pos, damage, duration, aoeRadius) {
     if (this.activeDecoy) {
-      this.scene.remove(this.activeDecoy.mesh);
+      this._disposeObject3D(this.activeDecoy.mesh);
       this.activeDecoy = null;
     }
     const mesh = createDecoyMesh();
@@ -817,7 +869,7 @@ export class GameEngine {
             this._applySpellHitToDragon(SPELLS.mirage_step, this.activeDecoy.damage, false, this.player.runeMods, true);
           }
         }
-        this.scene.remove(this.activeDecoy.mesh);
+        this._disposeObject3D(this.activeDecoy.mesh);
         this.activeDecoy = null;
       }
     }
@@ -831,7 +883,7 @@ export class GameEngine {
     }
     this.activeFxMeshes = [];
     if (this.activeDecoy) {
-      this.scene.remove(this.activeDecoy.mesh);
+      this._disposeObject3D(this.activeDecoy.mesh);
       this.activeDecoy = null;
     }
   }

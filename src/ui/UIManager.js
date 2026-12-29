@@ -29,6 +29,7 @@ export class UIManager {
       lockOnStateText: document.getElementById('lockon-state-text'),
       btnPause: document.getElementById('btn-pause'),
       btnTouchLock: document.getElementById('btn-touch-lock'),
+      btnTouchSpecial: document.getElementById('btn-touch-special'),
 
       hpFill: document.getElementById('hp-fill'),
       shieldFill: document.getElementById('shield-fill'),
@@ -74,7 +75,9 @@ export class UIManager {
       endSubtitle: document.getElementById('end-subtitle'),
       endStats: document.getElementById('end-stats'),
       btnEndRetry: document.getElementById('btn-end-retry'),
-      btnEndMenu: document.getElementById('btn-end-menu')
+      btnEndMenu: document.getElementById('btn-end-menu'),
+      inventoryModal: document.getElementById('inventory-modal'),
+      brewingModal: document.getElementById('brewing-modal')
     };
 
     this.settingsReturnTarget = 'menu';
@@ -205,12 +208,34 @@ export class UIManager {
     }
   }
 
+  isSettingsOpen() {
+    return Boolean(this.el.settingsModal && !this.el.settingsModal.classList.contains('hidden'));
+  }
+
+  isAnyOverlayOpen() {
+    const overlays = [
+      this.el.mainMenu,
+      this.el.pauseMenu,
+      this.el.settingsModal,
+      this.el.endModal,
+      this.el.inventoryModal,
+      this.el.brewingModal
+    ];
+    return overlays.some((node) => node && !node.classList.contains('hidden'));
+  }
+
+  hideReticle() {
+    if (this.el.reticle) this.el.reticle.classList.add('hidden');
+  }
+
   showMainMenu(saveState) {
     this.el.mainMenu.classList.remove('hidden');
     this.el.hud.classList.add('hidden');
     this.el.pauseMenu.classList.add('hidden');
     this.el.settingsModal.classList.add('hidden');
     this.el.endModal.classList.add('hidden');
+    if (this.el.inventoryModal) this.el.inventoryModal.classList.add('hidden');
+    if (this.el.brewingModal) this.el.brewingModal.classList.add('hidden');
     this.el.reticle.classList.add('hidden');
 
     const hasProg =
@@ -240,6 +265,8 @@ export class UIManager {
     this.el.pauseMenu.classList.add('hidden');
     this.el.settingsModal.classList.add('hidden');
     this.el.endModal.classList.add('hidden');
+    if (this.el.inventoryModal) this.el.inventoryModal.classList.add('hidden');
+    if (this.el.brewingModal) this.el.brewingModal.classList.add('hidden');
     this.el.hud.classList.remove('hidden');
   }
 
@@ -353,6 +380,19 @@ export class UIManager {
       const cooling = player.specialCooldown > 0.02;
       this.el.specialCd.textContent = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${special.manaCost} MP`;
       this.el.specialCd.classList.toggle('cooling', cooling);
+      if (this.el.btnTouchSpecial) {
+        const shortLabels = {
+          solar_flare: 'FLARE',
+          permafrost_nova: 'NOVA',
+          tempest_chain: 'CHAIN',
+          verdant_sanctuary: 'ROOT',
+          mirage_step: 'BLINK',
+          aegis_prism: 'PRISM'
+        };
+        this.el.btnTouchSpecial.textContent = cooling
+          ? `${player.specialCooldown.toFixed(1)}s`
+          : (shortLabels[special.id] || 'SPELL');
+      }
     }
 
     // Lock-on indicator
