@@ -1,0 +1,367 @@
+import { GRAPHICS_PRESETS } from '../engine/GraphicsSettings.js';
+
+export class UIManager {
+  constructor() {
+    this.el = {
+      reticle: document.getElementById('reticle'),
+      mainMenu: document.getElementById('main-menu'),
+      menuDifficulty: document.getElementById('menu-difficulty'),
+      btnContinue: document.getElementById('btn-continue'),
+      btnNewGame: document.getElementById('btn-new-game'),
+      btnMenuSettings: document.getElementById('btn-menu-settings'),
+      menuSaveInfo: document.getElementById('menu-save-info'),
+
+      hud: document.getElementById('hud'),
+      fpsCounter: document.getElementById('fps-counter'),
+      levelBanner: document.getElementById('level-banner'),
+      bossBarWrap: document.getElementById('boss-bar-wrap'),
+      bossName: document.getElementById('boss-name'),
+      bossTitle: document.getElementById('boss-title'),
+      bossPhaseBadge: document.getElementById('boss-phase-badge'),
+      bossHpFill: document.getElementById('boss-hp-fill'),
+      bossHpText: document.getElementById('boss-hp-text'),
+      bossWarning: document.getElementById('boss-warning'),
+
+      btnLockOnHud: document.getElementById('btn-lockon-hud'),
+      lockOnStateText: document.getElementById('lockon-state-text'),
+      btnPause: document.getElementById('btn-pause'),
+      btnTouchLock: document.getElementById('btn-touch-lock'),
+
+      hpFill: document.getElementById('hp-fill'),
+      hpText: document.getElementById('hp-text'),
+      manaFill: document.getElementById('mana-fill'),
+      manaText: document.getElementById('mana-text'),
+      staminaFill: document.getElementById('stamina-fill'),
+      statusEffects: document.getElementById('status-effects'),
+
+      wandName: document.getElementById('wand-name'),
+      wandElement: document.getElementById('wand-element'),
+      primaryName: document.getElementById('primary-name'),
+      primaryCd: document.getElementById('primary-cd'),
+      specialName: document.getElementById('special-name'),
+      specialCd: document.getElementById('special-cd'),
+
+      toastContainer: document.getElementById('toast-container'),
+
+      pauseMenu: document.getElementById('pause-menu'),
+      btnResume: document.getElementById('btn-resume'),
+      btnRestart: document.getElementById('btn-restart'),
+      btnPauseSettings: document.getElementById('btn-pause-settings'),
+      btnResetSave: document.getElementById('btn-reset-save'),
+      btnQuitMenu: document.getElementById('btn-quit-menu'),
+
+      settingsModal: document.getElementById('settings-modal'),
+      settingPreset: document.getElementById('setting-preset'),
+      settingPresetDesc: document.getElementById('setting-preset-desc'),
+      settingDifficulty: document.getElementById('setting-difficulty'),
+      settingVolume: document.getElementById('setting-volume'),
+      settingVolumeVal: document.getElementById('setting-volume-val'),
+      settingShake: document.getElementById('setting-shake'),
+      settingFps: document.getElementById('setting-fps'),
+      settingTouchForce: document.getElementById('setting-touch-force'),
+      btnCloseSettings: document.getElementById('btn-close-settings'),
+
+      endModal: document.getElementById('end-modal'),
+      endTitle: document.getElementById('end-title'),
+      endSubtitle: document.getElementById('end-subtitle'),
+      endStats: document.getElementById('end-stats'),
+      btnEndRetry: document.getElementById('btn-end-retry'),
+      btnEndMenu: document.getElementById('btn-end-menu')
+    };
+
+    this.settingsReturnTarget = 'menu';
+  }
+
+  bindHandlers(handlers) {
+    const click = (node, fn) => {
+      if (!node) return;
+      node.addEventListener('click', () => {
+        handlers.onUiClick();
+        fn();
+      });
+    };
+
+    click(this.el.btnContinue, () => handlers.onStartRun());
+    click(this.el.btnNewGame, () => handlers.onStartRun());
+    click(this.el.btnMenuSettings, () => this.openSettings('menu'));
+    click(this.el.btnPause, () => handlers.onPause());
+    click(this.el.btnLockOnHud, () => handlers.onToggleLockOn());
+
+    click(this.el.btnResume, () => handlers.onResume());
+    click(this.el.btnRestart, () => handlers.onRestart());
+    click(this.el.btnPauseSettings, () => this.openSettings('pause'));
+    click(this.el.btnQuitMenu, () => handlers.onQuitToMenu());
+    click(this.el.btnResetSave, () => {
+      if (window.confirm('Reset all saved progress, victories, and essence? Graphics settings will be kept.')) {
+        handlers.onResetSave();
+      }
+    });
+
+    click(this.el.btnCloseSettings, () => this.closeSettings());
+    click(this.el.btnEndRetry, () => handlers.onRestart());
+    click(this.el.btnEndMenu, () => handlers.onQuitToMenu());
+
+    // Difficulty buttons (main menu + settings)
+    const bindDiffGroup = (container) => {
+      if (!container) return;
+      container.querySelectorAll('[data-diff]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          handlers.onUiClick();
+          const diff = btn.dataset.diff;
+          handlers.onSelectDifficulty(diff);
+          this._highlightDifficulty(diff);
+        });
+      });
+    };
+    bindDiffGroup(this.el.menuDifficulty);
+    bindDiffGroup(this.el.settingDifficulty);
+
+    // Graphics preset buttons
+    if (this.el.settingPreset) {
+      this.el.settingPreset.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          handlers.onUiClick();
+          const preset = btn.dataset.preset;
+          handlers.onSelectPreset(preset);
+          this._highlightPreset(preset);
+        });
+      });
+    }
+
+    if (this.el.settingVolume) {
+      this.el.settingVolume.addEventListener('input', (e) => {
+        const pct = Number(e.target.value);
+        this.el.settingVolumeVal.textContent = `${pct}%`;
+        handlers.onSettingsPatch({ volume: pct / 100 });
+      });
+    }
+
+    if (this.el.settingShake) {
+      this.el.settingShake.addEventListener('change', (e) => {
+        handlers.onSettingsPatch({ screenShake: e.target.checked });
+      });
+    }
+
+    if (this.el.settingFps) {
+      this.el.settingFps.addEventListener('change', (e) => {
+        handlers.onSettingsPatch({ showFps: e.target.checked });
+        this.el.fpsCounter.classList.toggle('hidden', !e.target.checked);
+      });
+    }
+
+    if (this.el.settingTouchForce) {
+      this.el.settingTouchForce.addEventListener('change', (e) => {
+        handlers.onSettingsPatch({ forceTouchControls: e.target.checked });
+      });
+    }
+  }
+
+  syncSettingsUi(saveState) {
+    this._highlightDifficulty(saveState.difficulty);
+    this._highlightPreset(saveState.settings.graphicsPreset);
+
+    const volPct = Math.round((saveState.settings.volume ?? 0.7) * 100);
+    if (this.el.settingVolume) this.el.settingVolume.value = String(volPct);
+    if (this.el.settingVolumeVal) this.el.settingVolumeVal.textContent = `${volPct}%`;
+    if (this.el.settingShake) this.el.settingShake.checked = Boolean(saveState.settings.screenShake);
+    if (this.el.settingFps) this.el.settingFps.checked = Boolean(saveState.settings.showFps);
+    if (this.el.settingTouchForce) {
+      this.el.settingTouchForce.checked = Boolean(saveState.settings.forceTouchControls);
+    }
+    this.el.fpsCounter.classList.toggle('hidden', !saveState.settings.showFps);
+  }
+
+  _highlightDifficulty(diff) {
+    document.querySelectorAll('[data-diff]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.diff === diff);
+    });
+  }
+
+  _highlightPreset(presetId) {
+    if (this.el.settingPreset) {
+      this.el.settingPreset.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.preset === presetId);
+      });
+    }
+    const cfg = GRAPHICS_PRESETS[presetId] || GRAPHICS_PRESETS.medium;
+    if (this.el.settingPresetDesc) {
+      this.el.settingPresetDesc.textContent = cfg.description;
+    }
+  }
+
+  showMainMenu(saveState) {
+    this.el.mainMenu.classList.remove('hidden');
+    this.el.hud.classList.add('hidden');
+    this.el.pauseMenu.classList.add('hidden');
+    this.el.settingsModal.classList.add('hidden');
+    this.el.endModal.classList.add('hidden');
+    this.el.reticle.classList.add('hidden');
+
+    const hasProg =
+      saveState.hasStarted ||
+      saveState.progress.victories > 0 ||
+      saveState.player.essence > 0;
+
+    this.el.btnContinue.classList.toggle('hidden', !hasProg);
+    this.el.btnNewGame.textContent = hasProg ? 'Replay Forest Trial' : 'Begin Trial';
+
+    const best = saveState.progress.bestTimes.forest_boss_1;
+    const presetLabel = (GRAPHICS_PRESETS[saveState.settings.graphicsPreset] || GRAPHICS_PRESETS.medium).label;
+    if (saveState.progress.victories > 0) {
+      this.el.menuSaveInfo.textContent =
+        `Shards: ${saveState.progress.shards.length}/6 · Essence: ${saveState.player.essence}` +
+        (best ? ` · Best Time: ${best}s` : '') +
+        ` · Graphics: ${presetLabel}`;
+    } else {
+      this.el.menuSaveInfo.textContent = `Auto-selected Graphics Preset: ${presetLabel}`;
+    }
+
+    this.syncSettingsUi(saveState);
+  }
+
+  showGameplayHud() {
+    this.el.mainMenu.classList.add('hidden');
+    this.el.pauseMenu.classList.add('hidden');
+    this.el.settingsModal.classList.add('hidden');
+    this.el.endModal.classList.add('hidden');
+    this.el.hud.classList.remove('hidden');
+  }
+
+  showPauseMenu() {
+    this.el.pauseMenu.classList.remove('hidden');
+    this.el.reticle.classList.add('hidden');
+  }
+
+  hidePauseMenu() {
+    this.el.pauseMenu.classList.add('hidden');
+    this.el.settingsModal.classList.add('hidden');
+  }
+
+  openSettings(returnTarget) {
+    this.settingsReturnTarget = returnTarget;
+    this.el.settingsModal.classList.remove('hidden');
+    if (returnTarget === 'pause') {
+      this.el.pauseMenu.classList.add('hidden');
+    }
+  }
+
+  closeSettings() {
+    this.el.settingsModal.classList.add('hidden');
+    if (this.settingsReturnTarget === 'pause') {
+      this.el.pauseMenu.classList.remove('hidden');
+    }
+  }
+
+  syncLevelHeader(levelData, dragon) {
+    this.el.levelBanner.textContent = `${levelData.subtitle} · ${levelData.name}`;
+    if (dragon) {
+      this.el.bossBarWrap.classList.remove('hidden');
+      this.el.bossName.textContent = dragon.data.name;
+      this.el.bossTitle.textContent = dragon.data.title;
+    } else {
+      this.el.bossBarWrap.classList.add('hidden');
+    }
+  }
+
+  updateHud({ player, dragon, lockOnEnabled, fps, showFps }) {
+    if (showFps) {
+      this.el.fpsCounter.classList.remove('hidden');
+      this.el.fpsCounter.textContent = `${fps} FPS`;
+    } else {
+      this.el.fpsCounter.classList.add('hidden');
+    }
+
+    // Player vitals
+    const hpPct = (player.hp / Math.max(1, player.maxHp)) * 100;
+    const mpPct = (player.mana / Math.max(1, player.maxMana)) * 100;
+    const dodgeReadyPct = player.dodgeCooldown <= 0
+      ? 100
+      : (1 - player.dodgeCooldown / player.dodgeCooldownDuration) * 100;
+
+    this.el.hpFill.style.width = `${hpPct}%`;
+    this.el.hpText.textContent = `${Math.ceil(player.hp)} / ${player.maxHp} HP`;
+
+    this.el.manaFill.style.width = `${mpPct}%`;
+    this.el.manaText.textContent = `${Math.floor(player.mana)} / ${player.maxMana} MP`;
+
+    this.el.staminaFill.style.width = `${Math.max(0, Math.min(100, dodgeReadyPct))}%`;
+
+    // Wand card
+    const primary = player.getPrimarySpell();
+    const special = player.getSpecialSpell();
+    this.el.wandName.textContent = player.wandData.name;
+    this.el.wandElement.textContent = player.wandData.element.toUpperCase();
+    if (primary) {
+      this.el.primaryName.textContent = primary.name;
+      const cooling = player.primaryCooldown > 0.02;
+      this.el.primaryCd.textContent = cooling ? `${player.primaryCooldown.toFixed(1)}s` : `${primary.manaCost} MP`;
+      this.el.primaryCd.classList.toggle('cooling', cooling);
+    }
+    if (special) {
+      this.el.specialName.textContent = special.name;
+      const cooling = player.specialCooldown > 0.02;
+      this.el.specialCd.textContent = cooling ? `${player.specialCooldown.toFixed(1)}s` : `${special.manaCost} MP`;
+      this.el.specialCd.classList.toggle('cooling', cooling);
+    }
+
+    // Lock-on indicator
+    this.el.btnLockOnHud.classList.toggle('locked', lockOnEnabled);
+    this.el.lockOnStateText.textContent = lockOnEnabled ? 'Locked' : 'Free';
+    if (this.el.btnTouchLock) {
+      this.el.btnTouchLock.classList.toggle('active-lock', lockOnEnabled);
+    }
+
+    // Dragon bar + burn status
+    if (dragon) {
+      const bPct = (dragon.hp / Math.max(1, dragon.maxHp)) * 100;
+      this.el.bossHpFill.style.width = `${bPct}%`;
+      this.el.bossHpText.textContent = `${Math.ceil(dragon.hp)} / ${dragon.maxHp}`;
+      this.el.bossPhaseBadge.textContent = dragon.phase.label;
+
+      if (dragon.warningText) {
+        this.el.bossWarning.classList.remove('hidden');
+        this.el.bossWarning.textContent = `⚠ ${dragon.warningText}`;
+      } else {
+        this.el.bossWarning.classList.add('hidden');
+      }
+
+      this.el.statusEffects.innerHTML = dragon.burnTimer > 0
+        ? `<span class="status-pill">🔥 Sylvaris Burning (${dragon.burnTimer.toFixed(1)}s)</span>`
+        : '';
+    }
+  }
+
+  updateReticle(x, y, visible, locked) {
+    this.el.reticle.classList.toggle('hidden', !visible);
+    if (!visible) return;
+    this.el.reticle.classList.toggle('locked', locked);
+    this.el.reticle.style.left = `${x}px`;
+    this.el.reticle.style.top = `${y}px`;
+  }
+
+  showEndScreen({ victory, runTime, damageDealt, hpRemaining, difficulty, rewardEssence }) {
+    this.el.endModal.classList.remove('hidden');
+    this.el.reticle.classList.add('hidden');
+
+    this.el.endTitle.textContent = victory ? 'Verdant Shard Recovered' : 'Overwhelmed by Blight';
+    this.el.endSubtitle.textContent = victory
+      ? 'Sylvaris falls silent as the corruption lifts from the Whispering Thicket. Your progress has been saved.'
+      : 'Watch the purple ground telegraphs and press Space (or Dodge) right before impact.';
+
+    this.el.endStats.innerHTML = `
+      <div class="stat-card"><span>Time</span><strong>${runTime.toFixed(1)}s</strong></div>
+      <div class="stat-card"><span>Damage Dealt</span><strong>${damageDealt}</strong></div>
+      <div class="stat-card"><span>HP Remaining</span><strong>${hpRemaining}</strong></div>
+      <div class="stat-card"><span>${victory ? 'Essence Gained' : 'Difficulty'}</span><strong>${victory ? `+${rewardEssence}` : difficulty}</strong></div>
+    `;
+  }
+
+  showToast(message) {
+    if (!this.el.toastContainer) return;
+    const div = document.createElement('div');
+    div.className = 'toast';
+    div.textContent = message;
+    this.el.toastContainer.appendChild(div);
+    setTimeout(() => div.remove(), 2500);
+  }
+}
