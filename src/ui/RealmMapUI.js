@@ -90,7 +90,16 @@ export class RealmMapUI {
           (isCurrent ? ' current' : '') +
           (!isUnlocked ? ' locked' : '');
 
-        const typeLabel = lvl.type === 'boss' ? 'BOSS' : 'EXPLORE';
+        const objMap = {
+          light_pillars: 'PILLARS',
+          ambush: 'AMBUSH',
+          protect_shrine: 'SHRINE',
+          escort_mentor: 'ESCORT',
+          escape_collapse: 'ESCAPE'
+        };
+        const typeLabel = lvl.type === 'boss'
+          ? 'BOSS'
+          : (lvl.objective && objMap[lvl.objective.type]) || 'EXPLORE';
         const statusMark = isDone ? '✓' : isUnlocked ? '▶' : '🔒';
         btn.innerHTML =
           '<span class="stage-top"><span>' + typeLabel + '</span><span>' + statusMark + '</span></span>' +

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BIOMES, CAMPAIGN_ORDER, DIFFICULTIES, LEVELS } from '../data/levels.js';
 import { ExplorationManager } from '../world/ExplorationManager.js';
+import { RealmHazardManager } from '../world/RealmHazardManager.js';
 import { StorySystem } from '../systems/StorySystem.js';
 import { DRAGONS } from '../data/dragons.js';
 import { WANDS, WAND_ORDER } from '../data/wands.js';
@@ -59,6 +60,7 @@ export class GameEngine {
     this.particles = new ParticleSystem(this.scene, this.presetConfig);
     this.arena = new ArenaBuilder(this.scene);
     this.exploration = new ExplorationManager(this.scene);
+    this.hazards = new RealmHazardManager(this.scene);
 
     this.player = new Player(this.scene, saveState.player.equippedWand);
     this.dragon = null;
@@ -100,6 +102,13 @@ export class GameEngine {
     this.difficulty = DIFFICULTIES[this.saveState.difficulty] || DIFFICULTIES.normal;
 
     this.arena.build(this.currentLevel, this.currentBiome, this.presetConfig);
+    this.hazards.loadLevel(
+      this.currentLevel,
+      this.currentBiome,
+      this.difficulty,
+      this.arena.getPillars(),
+      this.presetConfig
+    );
     this.particles.clear();
 
     this._clearTempWorldFx();
@@ -114,6 +123,7 @@ export class GameEngine {
       this.dragon = new Dragon(this.scene, dragonData, this.difficulty);
       this.dragon.reset(this.currentLevel.dragonSpawn, this.difficulty);
       this.dragon.setDynamicLightEnabled(dynLights);
+      this.dragon.setPlayerWandElements(this._getUnlockedWandElements());
     } else {
       this.exploration.loadLevel(this.currentLevel, this.currentBiome, this.difficulty, this.saveState);
     }
@@ -158,7 +168,7 @@ export class GameEngine {
       this.ui.showToast(weak ? `${wName} ready · ${dName} is weak to ${weak}!` : `${wName} ready!`);
       this.audio.playDragonRoar();
     } else {
-      this.ui.showToast(`${this.currentBiome.name} · Clear Anchors & Sentinels to open the Portal!`);
+      this.ui.showToast(`${this.currentBiome.name} · ${this.exploration.getObjectiveHint()}`);
     }
 
     const introScene = this.storySystem.getIntroSceneForLevel(targetId, this.saveState);
@@ -186,11 +196,20 @@ export class GameEngine {
     this.startRun(this.currentLevel.id);
   }
 
+  _getUnlockedWandElements() {
+    const unlocked = (this.saveState.player && this.saveState.player.unlockedWands) || ['embertwig'];
+    const elems = unlocked.map((id) => WANDS[id] && WANDS[id].element).filter(Boolean);
+    return elems.length > 0 ? [...new Set(elems)] : ['fire'];
+  }
+
   _syncPlayerWand() {
     const wid = this.saveState.player.equippedWand || 'embertwig';
     const lv = (this.saveState.player.wandLevels && this.saveState.player.wandLevels[wid]) || 1;
     const mods = this.runeSystem.computeModifiers(this.saveState, wid);
     this.player.equipWand(wid, lv, mods);
+    if (this.dragon) {
+      this.dragon.setPlayerWandElements(this._getUnlockedWandElements());
+    }
   }
 
   openInventory() {
@@ -513,6 +532,7 @@ export class GameEngine {
     this.renderer.applyPreset(this.presetConfig);
     this.arena.applyPreset(this.presetConfig);
     this.particles.applyPreset(this.presetConfig);
+    if (this.hazards) this.hazards.applyPreset(this.presetConfig);
     const dynLights = this.presetConfig.dynamicLights !== false;
     if (this.player) this.player.setDynamicLightEnabled(dynLights);
     if (this.dragon) this.dragon.setDynamicLightEnabled(dynLights);
@@ -526,6 +546,7 @@ export class GameEngine {
     if (this.player) this.player.applyDifficulty(this.difficulty);
     if (this.dragon) this.dragon.applyDifficulty(this.difficulty);
     if (this.exploration) this.exploration.applyDifficulty(this.difficulty);
+    if (this.hazards) this.hazards.applyDifficulty(this.difficulty);
     this.saveManager.save(this.saveState);
   }
 
@@ -724,6 +745,14 @@ export class GameEngine {
       this._handleCast(false, aimPoint);
     }
 
+    this.hazards.update(
+      dt,
+      this.player,
+      this.currentLevel.arenaRadius,
+      this._getHazardCallbacks(),
+      this.resumeGraceTimer > 0
+    );
+
     this.player.update(
       dt,
       this._moveVec,
@@ -796,6 +825,12 @@ export class GameEngine {
           if (phase.announcement) {
             this.ui.showToast(phase.announcement);
           }
+          if (this.dragon && this.dragon.shieldHp > 0) {
+            const w = this.dragon.activeWeakness;
+            const capW = w ? w.charAt(0).toUpperCase() + w.slice(1) : '';
+            this.audio.playHazardWarn();
+            this.ui.showToast(`🛡 ${this.dragon.shieldWardName} raised — Swap to ${capW}!`);
+          }
           this.particles.spawnBurst(this.dragon.getHitCenter(), {
             count: 34,
             color: 0xc76bff,
@@ -843,9 +878,10 @@ export class GameEngine {
       fps: this.renderer.getFps(),
       showFps: this.saveState.settings.showFps,
       saveState: this.saveState,
-      buffPills: this.potionSystem.getActiveBuffPills(this.player),
+      buffPills: [...this.potionSystem.getActiveBuffPills(this.player), ...this.hazards.getStatusPills()],
       objectiveText: this.exploration.getObjectiveText(),
-      portalReady: this.exploration.isPortalReady()
+      portalReady: this.exploration.isPortalReady(),
+      objectiveMeter: this.exploration.getObjectiveMeter()
     });
   }
 
@@ -1117,21 +1153,44 @@ export class GameEngine {
     }
     this.audio.playImpact(isSpecial || isCrit, res.isWeakness);
     if (isCrit) this.audio.playCritChime();
-    if (res.isWeakness || res.isResistance) {
-      this.ui.flashBossAffinity(res.isWeakness, res.isResistance);
+
+    if (res.shieldBroken) {
+      this.audio.playReflect();
+      this.cameraRig.addShake(0.55, 0.34);
+      this.ui.flashBossAffinity(true, false, '✦ SHIELD BROKEN — STAGGERED!');
+      this.ui.showToast(`✦ ${this.dragon.data.name}'s ward shattered! Bonus damage!`);
+      this._spawnCombatNumber(hitCenter, '✦ BROKEN!', 'crit');
+      this._spawnExpandingRingFx(this.dragon.position, 6.2, 0xf0be63, 0.45);
+      this.particles.spawnBurst(hitCenter, {
+        count: 34, color: 0xf0be63, secondaryColor: 0xffffff, speed: 8.2, upward: 3.4, life: 0.65
+      });
+    } else {
+      if (res.isWeakness || res.isResistance) {
+        this.ui.flashBossAffinity(res.isWeakness, res.isResistance);
+      }
+      const blockedShield = res.shieldAbsorbed && res.isResistance;
+      const numKind = blockedShield ? 'blocked' : isCrit ? 'crit' : res.isWeakness ? 'weak' : res.isResistance ? 'resist' : 'normal';
+      const numLabel = blockedShield ? '🛡 ' + res.dealt : isCrit ? '✦ ' + res.dealt : String(res.dealt);
+      this._spawnCombatNumber(hitCenter, numLabel, numKind);
+      if (isSpecial || isCrit || res.isWeakness) {
+        this._spawnExpandingRingFx(this.dragon.position, isSpecial ? 4.4 : 2.8, spell.color, 0.34);
+      }
+      if (isSpecial) this.cameraRig.addShake(0.35, 0.22);
+      else if (isCrit) this.cameraRig.addShake(0.14, 0.11);
     }
-    const numKind = isCrit ? 'crit' : res.isWeakness ? 'weak' : res.isResistance ? 'resist' : 'normal';
-    const numLabel = isCrit ? '✦ ' + res.dealt : String(res.dealt);
-    this._spawnCombatNumber(hitCenter, numLabel, numKind);
-    if (isSpecial || isCrit || res.isWeakness) {
-      this._spawnExpandingRingFx(this.dragon.position, isSpecial ? 4.4 : 2.8, spell.color, 0.34);
-    }
-    if (isSpecial) this.cameraRig.addShake(0.35, 0.22);
-    else if (isCrit) this.cameraRig.addShake(0.14, 0.11);
+
     if (res.phaseChanged) {
       this.audio.playPhaseShift();
       this.cameraRig.addShake(0.65, 0.45);
       if (this.dragon.phase.announcement) this.ui.showToast(this.dragon.phase.announcement);
+      if (res.shieldActivated) {
+        const capW = res.activeWeakness ? res.activeWeakness.charAt(0).toUpperCase() + res.activeWeakness.slice(1) : '';
+        this.audio.playHazardWarn();
+        this.ui.showToast(`🛡 ${res.shieldWardName} raised — Swap to ${capW}!`);
+        this.particles.spawnBurst(hitCenter, {
+          count: 28, color: 0x67d8ff, secondaryColor: 0xf0be63, speed: 7.5, upward: 3.0, life: 0.6
+        });
+      }
     }
   }
 
@@ -1231,6 +1290,83 @@ export class GameEngine {
     }
   }
 
+  _getHazardCallbacks() {
+    return {
+      onHazardWarn: (msg) => {
+        this.audio.playHazardWarn();
+        this.ui.showToast(msg);
+      },
+      onHazardDamage: (damage, kind) => {
+        const hitRes = this.player.takeDamage(damage);
+        if (hitRes && hitRes.hit && hitRes.hpDamaged) {
+          this.audio.playPlayerHit();
+          this.ui.flashDamageVignette();
+          this.cameraRig.addShake(kind === 'storm' ? 0.34 : 0.2, 0.18);
+          this.particles.spawnBurst(
+            new THREE.Vector3(this.player.position.x, 1.15, this.player.position.z),
+            {
+              count: 10,
+              color: kind === 'poison' ? 0x56d67a : kind === 'lava' ? 0xff5a1f : kind === 'storm' ? 0xc084fc : 0x3df5d6,
+              speed: 4.0,
+              upward: 1.8,
+              life: 0.36
+            }
+          );
+          if (!this.player.alive && this.mode === 'playing') {
+            this._finishRun(false);
+          }
+        }
+      },
+      onLightningStrike: (pos) => {
+        this.audio.playThunder();
+        this.cameraRig.addShake(0.24, 0.2);
+        this.particles.spawnBurst(new THREE.Vector3(pos.x, 0.8, pos.z), {
+          count: 18,
+          color: 0xe9d5ff,
+          secondaryColor: 0xffe066,
+          speed: 6.2,
+          upward: 2.8,
+          life: 0.42
+        });
+      },
+      onEnemyDamage: (x, z, radius, damage) => {
+        const c = new THREE.Vector3(x, 0, z);
+        if (this.dragon && this.dragon.alive) {
+          if (Math.hypot(this.dragon.position.x - x, this.dragon.position.z - z) <= radius + this.dragon.bodyRadius) {
+            const res = this.dragon.takeDamage(damage, 'storm');
+            this.damageDealtTotal += res.dealt;
+            this._spawnCombatNumber(this.dragon.getHitCenter(), '⚡ ' + res.dealt, res.isWeakness ? 'weak' : 'normal');
+            if (res.phaseChanged && this.dragon.phase.announcement) {
+              this.audio.playPhaseShift();
+              this.ui.showToast(this.dragon.phase.announcement);
+            }
+          }
+        } else if (this.exploration.active) {
+          const res = this.exploration.damageInRadius(c, radius, damage, [], this.particles, this._getExplorationCallbacks());
+          this.damageDealtTotal += res.totalDealt;
+        }
+      },
+      onVoidFall: (safePos, damage) => {
+        this.audio.playTeleport();
+        this.player.position.x = safePos.x;
+        this.player.position.z = safePos.z;
+        const hitRes = this.player.takeDamage(damage);
+        this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.65);
+        this.ui.showToast('◇ Void floor collapsed! Returned to solid stone.');
+        this.particles.spawnBurst(new THREE.Vector3(safePos.x, 1.2, safePos.z), {
+          count: 18, color: 0xe056ff, secondaryColor: 0x22d3ee, speed: 5.2, upward: 2.2, life: 0.42
+        });
+        if (hitRes && hitRes.hpDamaged) {
+          this.ui.flashDamageVignette();
+          this.cameraRig.addShake(0.32, 0.22);
+          if (!this.player.alive && this.mode === 'playing') {
+            this._finishRun(false);
+          }
+        }
+      }
+    };
+  }
+
   _getExplorationCallbacks() {
     return {
       onBurnTick: (dealt) => {
@@ -1251,6 +1387,27 @@ export class GameEngine {
       onPortalUnlocked: () => {
         this.audio.playPortalUnlock();
         this.ui.showToast('✦ Realm Portal unlocked! Step inside to advance.');
+      },
+      onPillarLit: (lit, total) => {
+        this.audio.playPickup();
+        this.ui.showToast(`✦ Rune Pillar lit (${lit}/${total})!`);
+      },
+      onPillarWrongOrder: (expectedNum) => {
+        this.audio.playPlayerHit();
+        this.ui.showToast(`Wrong pillar! Light Pillar #${expectedNum} (golden beacon) first.`);
+      },
+      onWaveSpawn: (wave, total) => {
+        this.audio.playDragonTelegraph();
+        this.ui.showToast(`⚠ Wave ${wave}/${total} approaching the Shrine!`);
+      },
+      onAllyHit: (allyName) => {
+        this.audio.playImpact(false, false);
+        this.ui.showToast(`⚠ ${allyName} is under attack!`);
+      },
+      onObjectiveFailed: (reason) => {
+        if (this.mode === 'playing') {
+          this._finishRun(false, reason);
+        }
       },
       onCollectLore: (loreId, essenceReward) => {
         if (!this.saveState.progress.loreFound.includes(loreId)) {
@@ -1327,15 +1484,28 @@ export class GameEngine {
     }
   }
 
-  _applySpellToExplorationTarget(target, spell, rawDamage, isCrit, rm, isSpecial) {
+  _applySpellToExplorationTarget(target, spell, rawDamage, isCrit, rm, isSpecial, hitOrigin = null) {
     const effects = this._collectSpellEffects(spell, rm);
-    const res = this.exploration.damageTarget(target, rawDamage, effects, this.particles, this._getExplorationCallbacks());
+    const res = this.exploration.damageTarget(
+      target,
+      rawDamage,
+      effects,
+      this.particles,
+      this._getExplorationCallbacks(),
+      hitOrigin || this.player.position,
+      isSpecial
+    );
+    if (res.pillarHit) return;
     this.damageDealtTotal += res.dealt;
     if (res.dealt > 0) {
       const pos = new THREE.Vector3(target.position.x, 2.3, target.position.z);
-      this._spawnCombatNumber(pos, isCrit ? '✦ ' + res.dealt : String(res.dealt), isCrit ? 'crit' : 'normal');
-      if (isSpecial || isCrit) {
-        this._spawnExpandingRingFx(target.position, isSpecial ? 3.2 : 2.1, spell.color, 0.3);
+      if (res.blocked) {
+        this._spawnCombatNumber(pos, '🛡 ' + res.dealt, 'blocked');
+      } else {
+        this._spawnCombatNumber(pos, isCrit ? '✦ ' + res.dealt : String(res.dealt), isCrit ? 'crit' : 'normal');
+        if (isSpecial || isCrit) {
+          this._spawnExpandingRingFx(target.position, isSpecial ? 3.2 : 2.1, spell.color, 0.3);
+        }
       }
     }
     if (rm && rm.manaOnHit > 0) {
@@ -1437,7 +1607,7 @@ export class GameEngine {
           if (isSpecial) {
             this._applySpellAoEToExploration(p.spell, hitPos, p.aoeRadius, p.damage, p.isCrit, p.extra.runeMods, true);
           } else if (hitExpTarget) {
-            this._applySpellToExplorationTarget(hitExpTarget, p.spell, p.damage, p.isCrit, p.extra.runeMods, false);
+            this._applySpellToExplorationTarget(hitExpTarget, p.spell, p.damage, p.isCrit, p.extra.runeMods, false, hitPos);
           }
         } else if (hitPillar) {
           this.audio.playImpact(false, false);
@@ -1471,7 +1641,7 @@ export class GameEngine {
     }
   }
 
-  _finishRun(victory) {
+  _finishRun(victory, failReason = '') {
     this.mode = 'ended';
     this.input.setGameplayActive(false);
 
@@ -1561,7 +1731,8 @@ export class GameEngine {
         nextLevelName: nextLvl ? nextLvl.name : '',
         endingTitle: endingObj ? endingObj.title : '',
         endingSummary: endingObj ? endingObj.summary : '',
-        unlockedRewards
+        unlockedRewards,
+        failReason
       });
     };
 

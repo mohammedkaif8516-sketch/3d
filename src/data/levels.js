@@ -174,6 +174,7 @@ const BOSS_PILLARS = [
 ];
 
 export const LEVELS = {
+  // PHASE7_LEVELS_V2
   // Chapter 1 — Whispering Thicket
   forest_exp_1: {
     id: 'forest_exp_1',
@@ -182,20 +183,28 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Sunlit Canopy Path',
-    subtitle: 'Ch. I · Exploration 1',
+    subtitle: 'Ch. I · Light Pillars in Order',
     arenaRadius: 26,
     playerSpawn: { x: 0, z: 18 },
     portalPos: { x: 0, z: -20 },
     loreId: 'lore_forest_1',
-    lorePos: { x: -15, z: 2 },
+    lorePos: { x: -16, z: 2 },
     pillars: EXP_PILLARS_A,
-    anchorHp: 110,
-    sentinelHp: 95,
-    sentinelDamage: 10,
-    sentinelSpeed: 3.6,
-    anchors: [{ x: -9, z: -11 }, { x: 9, z: -11 }],
-    sentinels: [{ x: 0, z: -5 }, { x: 8, z: 4 }],
-    rewardEssence: 75
+    objective: {
+      type: 'light_pillars',
+      order: [
+        { x: -11, z: 6 },
+        { x: 11, z: -2 },
+        { x: 0, z: -13 }
+      ]
+    },
+    enemyHpScale: 1.0,
+    enemyDamage: 11,
+    enemies: [
+      { kind: 'charger', x: -6, z: -5 },
+      { kind: 'caster', x: 8, z: 3 }
+    ],
+    rewardEssence: 85
   },
   forest_exp_2: {
     id: 'forest_exp_2',
@@ -204,20 +213,27 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Blighted Root Hollow',
-    subtitle: 'Ch. I · Exploration 2',
+    subtitle: 'Ch. I · Survive Timed Ambush',
     arenaRadius: 27,
-    playerSpawn: { x: 0, z: 19 },
+    playerSpawn: { x: 0, z: 14 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_forest_2',
     lorePos: { x: 16, z: -1 },
     pillars: EXP_PILLARS_B,
-    anchorHp: 125,
-    sentinelHp: 110,
-    sentinelDamage: 12,
-    sentinelSpeed: 3.9,
-    anchors: [{ x: -12, z: -12 }, { x: 12, z: -12 }, { x: 0, z: -15 }],
-    sentinels: [{ x: -8, z: 2 }, { x: 8, z: 2 }],
-    rewardEssence: 90
+    objective: {
+      type: 'ambush',
+      duration: 42,
+      waveInterval: 11,
+      waveRoster: ['charger', 'shield_bearer', 'caster']
+    },
+    enemyHpScale: 1.08,
+    enemyDamage: 12,
+    enemies: [
+      { kind: 'charger', x: -9, z: -8 },
+      { kind: 'shield_bearer', x: 9, z: -8 },
+      { kind: 'caster', x: 0, z: -14 }
+    ],
+    rewardEssence: 100
   },
   forest_boss_1: {
     id: 'forest_boss_1',
@@ -245,20 +261,34 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Rimeglass Ridge',
-    subtitle: 'Ch. II · Exploration 1',
+    subtitle: 'Ch. II · Protect the Shrine',
     arenaRadius: 26,
-    playerSpawn: { x: 0, z: 18 },
+    playerSpawn: { x: 0, z: 15 },
     portalPos: { x: 0, z: -20 },
     loreId: 'lore_glacier_1',
     lorePos: { x: -16, z: 4 },
     pillars: EXP_PILLARS_A,
-    anchorHp: 140,
-    sentinelHp: 125,
-    sentinelDamage: 13,
-    sentinelSpeed: 4.1,
-    anchors: [{ x: -10, z: -10 }, { x: 10, z: -10 }],
-    sentinels: [{ x: -6, z: -3 }, { x: 7, z: -2 }, { x: 0, z: 5 }],
-    rewardEssence: 95
+    objective: {
+      type: 'protect_shrine',
+      shrinePos: { x: 0, z: -2 },
+      shrineHp: 220,
+      waves: [
+        [
+          { kind: 'charger', x: -13, z: -12 },
+          { kind: 'shield_bearer', x: 13, z: -12 },
+          { kind: 'caster', x: 0, z: -16 }
+        ],
+        [
+          { kind: 'charger', x: -15, z: 5 },
+          { kind: 'charger', x: 15, z: 5 },
+          { kind: 'caster', x: 0, z: -16 }
+        ]
+      ]
+    },
+    enemyHpScale: 1.18,
+    enemyDamage: 13,
+    enemies: [],
+    rewardEssence: 105
   },
   glacier_exp_2: {
     id: 'glacier_exp_2',
@@ -267,20 +297,32 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Frozen Choir Cavern',
-    subtitle: 'Ch. II · Exploration 2',
+    subtitle: 'Ch. II · Escort Archmage Veyra',
     arenaRadius: 27,
-    playerSpawn: { x: 0, z: 19 },
+    playerSpawn: { x: -3, z: 18 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_glacier_2',
-    lorePos: { x: 15, z: -4 },
+    lorePos: { x: 16, z: -4 },
     pillars: EXP_PILLARS_B,
-    anchorHp: 155,
-    sentinelHp: 135,
-    sentinelDamage: 14,
-    sentinelSpeed: 4.2,
-    anchors: [{ x: -12, z: -13 }, { x: 12, z: -13 }, { x: 0, z: -14 }],
-    sentinels: [{ x: -9, z: 1 }, { x: 9, z: 1 }, { x: 0, z: -6 }],
-    rewardEssence: 110
+    objective: {
+      type: 'escort_mentor',
+      mentorHp: 210,
+      startPos: { x: 0, z: 15 },
+      waypoints: [
+        { x: -7, z: 6 },
+        { x: 7, z: -6 },
+        { x: 0, z: -18 }
+      ]
+    },
+    enemyHpScale: 1.24,
+    enemyDamage: 14,
+    enemies: [
+      { kind: 'charger', x: -10, z: 3 },
+      { kind: 'shield_bearer', x: 8, z: -5 },
+      { kind: 'caster', x: -6, z: -14 },
+      { kind: 'charger', x: 9, z: -13 }
+    ],
+    rewardEssence: 120
   },
   glacier_boss_1: {
     id: 'glacier_boss_1',
@@ -308,20 +350,28 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Ashfall Causeway',
-    subtitle: 'Ch. III · Exploration 1',
+    subtitle: 'Ch. III · Escape Collapsing Path',
     arenaRadius: 27,
-    playerSpawn: { x: 0, z: 18 },
-    portalPos: { x: 0, z: -20 },
+    playerSpawn: { x: 0, z: 19 },
+    portalPos: { x: 0, z: -21 },
     loreId: 'lore_volcano_1',
-    lorePos: { x: -15, z: -3 },
+    lorePos: { x: -12, z: -2 },
     pillars: EXP_PILLARS_A,
-    anchorHp: 165,
-    sentinelHp: 145,
-    sentinelDamage: 15,
-    sentinelSpeed: 4.3,
-    anchors: [{ x: -11, z: -11 }, { x: 11, z: -11 }, { x: 0, z: -15 }],
-    sentinels: [{ x: -7, z: 2 }, { x: 7, z: 2 }, { x: 0, z: -6 }],
-    rewardEssence: 115
+    objective: {
+      type: 'escape_collapse',
+      startZ: 25,
+      endZ: -18,
+      speed: 1.45
+    },
+    enemyHpScale: 1.3,
+    enemyDamage: 15,
+    enemies: [
+      { kind: 'charger', x: -6, z: 4 },
+      { kind: 'shield_bearer', x: 6, z: -4 },
+      { kind: 'caster', x: -5, z: -13 },
+      { kind: 'charger', x: 5, z: -14 }
+    ],
+    rewardEssence: 125
   },
   volcano_exp_2: {
     id: 'volcano_exp_2',
@@ -330,20 +380,35 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Obsidian Crucible',
-    subtitle: 'Ch. III · Exploration 2',
+    subtitle: 'Ch. III · Protect the Shrine',
     arenaRadius: 27,
-    playerSpawn: { x: 0, z: 19 },
+    playerSpawn: { x: 0, z: 16 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_volcano_2',
     lorePos: { x: 16, z: 5 },
     pillars: EXP_PILLARS_B,
-    anchorHp: 180,
-    sentinelHp: 155,
-    sentinelDamage: 16,
-    sentinelSpeed: 4.4,
-    anchors: [{ x: -13, z: -11 }, { x: 13, z: -11 }, { x: 0, z: -14 }],
-    sentinels: [{ x: -10, z: -2 }, { x: 10, z: -2 }, { x: 0, z: 6 }],
-    rewardEssence: 130
+    objective: {
+      type: 'protect_shrine',
+      shrinePos: { x: 0, z: -1 },
+      shrineHp: 240,
+      waves: [
+        [
+          { kind: 'shield_bearer', x: -12, z: -11 },
+          { kind: 'charger', x: 12, z: -11 },
+          { kind: 'caster', x: 0, z: -16 }
+        ],
+        [
+          { kind: 'shield_bearer', x: 0, z: -16 },
+          { kind: 'charger', x: -14, z: 4 },
+          { kind: 'caster', x: 14, z: 4 },
+          { kind: 'charger', x: 10, z: -12 }
+        ]
+      ]
+    },
+    enemyHpScale: 1.38,
+    enemyDamage: 16,
+    enemies: [],
+    rewardEssence: 140
   },
   volcano_boss_1: {
     id: 'volcano_boss_1',
@@ -371,20 +436,30 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Tidal Colonnade',
-    subtitle: 'Ch. IV · Exploration 1',
+    subtitle: 'Ch. IV · Light Choir Pillars',
     arenaRadius: 27,
     playerSpawn: { x: 0, z: 18 },
     portalPos: { x: 0, z: -20 },
     loreId: 'lore_ruins_1',
     lorePos: { x: -16, z: 2 },
     pillars: EXP_PILLARS_A,
-    anchorHp: 190,
-    sentinelHp: 165,
-    sentinelDamage: 16,
-    sentinelSpeed: 4.4,
-    anchors: [{ x: -11, z: -12 }, { x: 11, z: -12 }, { x: 0, z: -15 }],
-    sentinels: [{ x: -8, z: 1 }, { x: 8, z: 1 }, { x: 0, z: -7 }],
-    rewardEssence: 135
+    objective: {
+      type: 'light_pillars',
+      order: [
+        { x: -12, z: 8 },
+        { x: 12, z: 6 },
+        { x: -10, z: -11 },
+        { x: 10, z: -12 }
+      ]
+    },
+    enemyHpScale: 1.45,
+    enemyDamage: 16,
+    enemies: [
+      { kind: 'shield_bearer', x: 0, z: 2 },
+      { kind: 'caster', x: -9, z: -6 },
+      { kind: 'charger', x: 9, z: -7 }
+    ],
+    rewardEssence: 145
   },
   ruins_exp_2: {
     id: 'ruins_exp_2',
@@ -393,20 +468,27 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Sunken Reliquary',
-    subtitle: 'Ch. IV · Exploration 2',
+    subtitle: 'Ch. IV · Survive Flood Ambush',
     arenaRadius: 27,
-    playerSpawn: { x: 0, z: 19 },
+    playerSpawn: { x: 0, z: 15 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_ruins_2',
     lorePos: { x: 16, z: -3 },
     pillars: EXP_PILLARS_B,
-    anchorHp: 205,
-    sentinelHp: 175,
-    sentinelDamage: 17,
-    sentinelSpeed: 4.5,
-    anchors: [{ x: -12, z: -13 }, { x: 12, z: -13 }, { x: -7, z: 4 }, { x: 7, z: 4 }],
-    sentinels: [{ x: -8, z: -5 }, { x: 8, z: -5 }, { x: 0, z: 6 }],
-    rewardEssence: 150
+    objective: {
+      type: 'ambush',
+      duration: 50,
+      waveInterval: 11,
+      waveRoster: ['shield_bearer', 'caster', 'charger']
+    },
+    enemyHpScale: 1.52,
+    enemyDamage: 17,
+    enemies: [
+      { kind: 'shield_bearer', x: -10, z: -9 },
+      { kind: 'caster', x: 10, z: -9 },
+      { kind: 'charger', x: 0, z: -14 }
+    ],
+    rewardEssence: 160
   },
   ruins_boss_1: {
     id: 'ruins_boss_1',
@@ -434,20 +516,32 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Gale Spire Trail',
-    subtitle: 'Ch. V · Exploration 1',
+    subtitle: 'Ch. V · Escort Archmage Veyra',
     arenaRadius: 27,
-    playerSpawn: { x: 0, z: 18 },
+    playerSpawn: { x: 3, z: 18 },
     portalPos: { x: 0, z: -20 },
     loreId: 'lore_storm_1',
     lorePos: { x: -15, z: -4 },
     pillars: EXP_PILLARS_A,
-    anchorHp: 215,
-    sentinelHp: 185,
-    sentinelDamage: 18,
-    sentinelSpeed: 4.7,
-    anchors: [{ x: -12, z: -11 }, { x: 12, z: -11 }, { x: 0, z: -15 }],
-    sentinels: [{ x: -9, z: 2 }, { x: 9, z: 2 }, { x: -4, z: -6 }, { x: 4, z: -6 }],
-    rewardEssence: 155
+    objective: {
+      type: 'escort_mentor',
+      mentorHp: 230,
+      startPos: { x: 0, z: 15 },
+      waypoints: [
+        { x: 8, z: 5 },
+        { x: -8, z: -6 },
+        { x: 0, z: -18 }
+      ]
+    },
+    enemyHpScale: 1.6,
+    enemyDamage: 18,
+    enemies: [
+      { kind: 'charger', x: 9, z: 2 },
+      { kind: 'caster', x: -10, z: 0 },
+      { kind: 'shield_bearer', x: -6, z: -8 },
+      { kind: 'caster', x: 8, z: -14 }
+    ],
+    rewardEssence: 165
   },
   storm_exp_2: {
     id: 'storm_exp_2',
@@ -456,20 +550,29 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Fulminite Bridge',
-    subtitle: 'Ch. V · Exploration 2',
+    subtitle: 'Ch. V · Escape Collapsing Bridge',
     arenaRadius: 28,
-    playerSpawn: { x: 0, z: 19 },
+    playerSpawn: { x: 0, z: 20 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_storm_2',
-    lorePos: { x: 15, z: 4 },
+    lorePos: { x: 13, z: 1 },
     pillars: EXP_PILLARS_B,
-    anchorHp: 230,
-    sentinelHp: 195,
-    sentinelDamage: 19,
-    sentinelSpeed: 4.8,
-    anchors: [{ x: -13, z: -12 }, { x: 13, z: -12 }, { x: -8, z: 5 }, { x: 8, z: 5 }],
-    sentinels: [{ x: -9, z: -4 }, { x: 9, z: -4 }, { x: 0, z: -9 }, { x: 0, z: 6 }],
-    rewardEssence: 170
+    objective: {
+      type: 'escape_collapse',
+      startZ: 26,
+      endZ: -18,
+      speed: 1.65
+    },
+    enemyHpScale: 1.68,
+    enemyDamage: 19,
+    enemies: [
+      { kind: 'charger', x: -7, z: 6 },
+      { kind: 'caster', x: 8, z: 2 },
+      { kind: 'shield_bearer', x: 0, z: -7 },
+      { kind: 'charger', x: -6, z: -14 },
+      { kind: 'caster', x: 7, z: -15 }
+    ],
+    rewardEssence: 180
   },
   storm_boss_1: {
     id: 'storm_boss_1',
@@ -497,20 +600,31 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Shattered Promenade',
-    subtitle: 'Ch. VI · Exploration 1',
+    subtitle: 'Ch. VI · Light Seal Obelisks',
     arenaRadius: 28,
     playerSpawn: { x: 0, z: 19 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_void_1',
     lorePos: { x: -16, z: 1 },
     pillars: EXP_PILLARS_A,
-    anchorHp: 245,
-    sentinelHp: 210,
-    sentinelDamage: 19,
-    sentinelSpeed: 4.9,
-    anchors: [{ x: -13, z: -12 }, { x: 13, z: -12 }, { x: -7, z: 4 }, { x: 7, z: 4 }],
-    sentinels: [{ x: -10, z: -3 }, { x: 10, z: -3 }, { x: 0, z: -8 }, { x: 0, z: 6 }],
-    rewardEssence: 185
+    objective: {
+      type: 'light_pillars',
+      order: [
+        { x: -13, z: 9 },
+        { x: 13, z: 9 },
+        { x: -12, z: -12 },
+        { x: 12, z: -12 }
+      ]
+    },
+    enemyHpScale: 1.75,
+    enemyDamage: 19,
+    enemies: [
+      { kind: 'shield_bearer', x: -7, z: 0 },
+      { kind: 'caster', x: 8, z: 0 },
+      { kind: 'charger', x: 0, z: -9 },
+      { kind: 'caster', x: 0, z: -15 }
+    ],
+    rewardEssence: 195
   },
   void_exp_2: {
     id: 'void_exp_2',
@@ -519,20 +633,41 @@ export const LEVELS = {
     type: 'exploration',
     implemented: true,
     name: 'Hall of Echoing Seals',
-    subtitle: 'Ch. VI · Exploration 2',
+    subtitle: 'Ch. VI · Protect the Final Shrine',
     arenaRadius: 28,
-    playerSpawn: { x: 0, z: 19 },
+    playerSpawn: { x: 0, z: 16 },
     portalPos: { x: 0, z: -21 },
     loreId: 'lore_void_2',
     lorePos: { x: 16, z: -2 },
     pillars: EXP_PILLARS_B,
-    anchorHp: 260,
-    sentinelHp: 225,
-    sentinelDamage: 20,
-    sentinelSpeed: 5.0,
-    anchors: [{ x: -14, z: -12 }, { x: 14, z: -12 }, { x: -9, z: 5 }, { x: 9, z: 5 }],
-    sentinels: [{ x: -10, z: -4 }, { x: 10, z: -4 }, { x: 0, z: -10 }, { x: 0, z: 7 }],
-    rewardEssence: 200
+    objective: {
+      type: 'protect_shrine',
+      shrinePos: { x: 0, z: -2 },
+      shrineHp: 260,
+      waves: [
+        [
+          { kind: 'shield_bearer', x: -13, z: -11 },
+          { kind: 'charger', x: 13, z: -11 },
+          { kind: 'caster', x: 0, z: -17 }
+        ],
+        [
+          { kind: 'charger', x: -15, z: 5 },
+          { kind: 'shield_bearer', x: 15, z: 5 },
+          { kind: 'caster', x: -8, z: -15 },
+          { kind: 'caster', x: 8, z: -15 }
+        ],
+        [
+          { kind: 'shield_bearer', x: -10, z: -13 },
+          { kind: 'shield_bearer', x: 10, z: -13 },
+          { kind: 'charger', x: 0, z: 10 },
+          { kind: 'caster', x: 0, z: -18 }
+        ]
+      ]
+    },
+    enemyHpScale: 1.85,
+    enemyDamage: 20,
+    enemies: [],
+    rewardEssence: 215
   },
   void_boss_1: {
     id: 'void_boss_1',

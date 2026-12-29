@@ -2142,3 +2142,85 @@ input[type="checkbox"] {
   font-size: 0.76rem;
   font-weight: 700;
 }
+
+/* Phase 7 Part 1: Objective Meter & Shield Blocked Text */
+.objective-meter-wrap {
+  width: min(320px, 72vw);
+  padding: 4px 6px;
+  border-radius: 9px;
+  background: rgba(14, 11, 22, 0.78);
+  border: 1px solid var(--panel-border);
+}
+
+.obj-track {
+  height: 15px;
+}
+
+.obj-fill {
+  background: linear-gradient(90deg, #b8842e, var(--gold));
+}
+
+.obj-fill.mentor {
+  background: linear-gradient(90deg, #7438b8, #b784ff);
+}
+
+.obj-fill.timer {
+  background: linear-gradient(90deg, #2c88b8, #67d8ff);
+}
+
+.obj-fill.danger {
+  background: linear-gradient(90deg, #a82834, #ff5964);
+}
+
+.float-num.blocked {
+  color: #8ee2ff;
+  font-size: 0.86rem;
+}
+
+/* Phase 7 Part 2: Realm Hazard Status Pills */
+.status-pill.poison {
+  background: rgba(82, 196, 94, 0.25);
+  border-color: rgba(130, 242, 156, 0.65);
+  color: #c8ffd0;
+}
+
+.status-pill.ice {
+  background: rgba(103, 216, 255, 0.24);
+  border-color: rgba(184, 240, 255, 0.65);
+  color: #dff8ff;
+}
+
+.status-pill.lava {
+  background: rgba(255, 79, 26, 0.28);
+  border-color: rgba(255, 166, 82, 0.72);
+  color: #ffd8c2;
+}
+
+.status-pill.flood {
+  background: rgba(46, 196, 182, 0.26);
+  border-color: rgba(125, 249, 232, 0.65);
+  color: #c8fff8;
+}
+
+.status-pill.void {
+  background: rgba(192, 68, 255, 0.24);
+  border-color: rgba(224, 130, 255, 0.65);
+  color: #f3d6ff;
+}
+
+/* Phase 7 Part 3: Boss Elemental Ward Shield Bar & Stagger State */
+.boss-shield-track {
+  height: 13px;
+  margin-top: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.boss-shield-fill {
+  background: #67d8ff;
+  opacity: 0.9;
+}
+
+.boss-warning.stagger {
+  color: #ffe082;
+  text-shadow: 0 0 10px rgba(240, 190, 99, 0.7);
+}

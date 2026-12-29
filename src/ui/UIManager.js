@@ -20,6 +20,9 @@ export class UIManager {
       fpsCounter: document.getElementById('fps-counter'),
       levelBanner: document.getElementById('level-banner'),
       objectiveBar: document.getElementById('objective-bar'),
+      objectiveMeterWrap: document.getElementById('objective-meter-wrap'),
+      objectiveMeterFill: document.getElementById('objective-meter-fill'),
+      objectiveMeterLabel: document.getElementById('objective-meter-label'),
       bossBarWrap: document.getElementById('boss-bar-wrap'),
       bossName: document.getElementById('boss-name'),
       bossTitle: document.getElementById('boss-title'),
@@ -27,6 +30,9 @@ export class UIManager {
       bossHpTrail: document.getElementById('boss-hp-trail'),
       bossHpFill: document.getElementById('boss-hp-fill'),
       bossHpText: document.getElementById('boss-hp-text'),
+      bossShieldWrap: document.getElementById('boss-shield-wrap'),
+      bossShieldFill: document.getElementById('boss-shield-fill'),
+      bossShieldText: document.getElementById('boss-shield-text'),
       bossWeakBadge: document.getElementById('boss-weak-badge'),
       bossResistBadge: document.getElementById('boss-resist-badge'),
       bossHitFeedback: document.getElementById('boss-hit-feedback'),
@@ -433,14 +439,19 @@ export class UIManager {
       if (this.el.bossHpTrail) this.el.bossHpTrail.style.width = '100%';
       this.el.bossBarWrap.classList.remove('hidden');
       if (this.el.objectiveBar) this.el.objectiveBar.classList.add('hidden');
+      if (this.el.objectiveMeterWrap) this.el.objectiveMeterWrap.classList.add('hidden');
       this.el.bossName.textContent = dragon.data.name;
       this.el.bossTitle.textContent = dragon.data.title;
       const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'None');
+      this._hudCache.bWeak = '';
+      this._hudCache.bResist = '';
+      this._hudCache.bShieldShow = false;
+      if (this.el.bossShieldWrap) this.el.bossShieldWrap.classList.add('hidden');
       if (this.el.bossWeakBadge) {
-        this.el.bossWeakBadge.textContent = 'Weak: ' + cap(dragon.data.weakness);
+        this.el.bossWeakBadge.textContent = 'Weak: ' + cap(dragon.activeWeakness || dragon.data.weakness);
       }
       if (this.el.bossResistBadge) {
-        this.el.bossResistBadge.textContent = 'Resists: ' + cap(dragon.data.resistance);
+        this.el.bossResistBadge.textContent = 'Resists: ' + cap(dragon.activeResistance || dragon.data.resistance);
       }
       if (this.el.bossHitFeedback) {
         this.el.bossHitFeedback.classList.add('hidden');
@@ -485,7 +496,7 @@ export class UIManager {
     el.style.width = pctStr;
   }
 
-  updateHud({ player, dragon, lockOnEnabled, fps, showFps, saveState, buffPills = [], objectiveText = '', portalReady = false }) {
+  updateHud({ player, dragon, lockOnEnabled, fps, showFps, saveState, buffPills = [], objectiveText = '', portalReady = false, objectiveMeter = null }) {
     if (this._hudCache.showFps !== showFps) {
       this._hudCache.showFps = showFps;
       this.el.fpsCounter.classList.toggle('hidden', !showFps);
@@ -633,10 +644,43 @@ export class UIManager {
       this._setTextIfChanged('bHpTxt', this.el.bossHpText, `${Math.ceil(dragon.hp)} / ${dragon.maxHp}`);
       this._setTextIfChanged('bPhase', this.el.bossPhaseBadge, dragon.phase.label);
 
-      const warn = dragon.warningText ? `⚠ ${dragon.warningText}` : '';
+      // Live weakness & resistance badges (update dynamically during mid-fight shield swaps)
+      const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : 'None');
+      const weakLabel = 'Weak: ' + cap(dragon.activeWeakness || dragon.data.weakness);
+      const resistLabel = 'Resists: ' + cap(dragon.activeResistance || dragon.data.resistance);
+      this._setTextIfChanged('bWeak', this.el.bossWeakBadge, weakLabel);
+      this._setTextIfChanged('bResist', this.el.bossResistBadge, resistLabel);
+
+      // Boss Elemental Ward Shield bar
+      const hasShield = dragon.shieldHp > 0 && dragon.shieldMaxHp > 0;
+      if (this.el.bossShieldWrap) {
+        if (this._hudCache.bShieldShow !== hasShield) {
+          this._hudCache.bShieldShow = hasShield;
+          this.el.bossShieldWrap.classList.toggle('hidden', !hasShield);
+        }
+        if (hasShield) {
+          const sPct = (dragon.shieldHp / Math.max(1, dragon.shieldMaxHp)) * 100;
+          this._setWidthIfChanged('bShW', this.el.bossShieldFill, `${sPct.toFixed(1)}%`);
+          this._setTextIfChanged(
+            'bShTxt',
+            this.el.bossShieldText,
+            `🛡 ${dragon.shieldWardName} · ${Math.ceil(dragon.shieldHp)} / ${dragon.shieldMaxHp} (Use ${cap(dragon.activeWeakness)})`
+          );
+          if (this._hudCache.bShCol !== dragon.shieldColorHex && this.el.bossShieldFill) {
+            this._hudCache.bShCol = dragon.shieldColorHex;
+            this.el.bossShieldFill.style.background = dragon.shieldColorHex || '#67d8ff';
+          }
+        }
+      }
+
+      const isStagger = dragon.staggerTimer > 0;
+      const warn = dragon.warningText
+        ? (isStagger ? dragon.warningText : `⚠ ${dragon.warningText}`)
+        : '';
       if (this._hudCache.bWarn !== warn) {
         this._hudCache.bWarn = warn;
         this.el.bossWarning.classList.toggle('hidden', !warn);
+        this.el.bossWarning.classList.toggle('stagger', isStagger);
         if (warn) this.el.bossWarning.textContent = warn;
       }
 
@@ -656,6 +700,21 @@ export class UIManager {
       if (this._hudCache.portalReady !== Boolean(portalReady)) {
         this._hudCache.portalReady = Boolean(portalReady);
         this.el.objectiveBar.classList.toggle('ready', Boolean(portalReady));
+      }
+      if (this.el.objectiveMeterWrap) {
+        const showMeter = Boolean(objectiveMeter);
+        if (this._hudCache.showMeter !== showMeter) {
+          this._hudCache.showMeter = showMeter;
+          this.el.objectiveMeterWrap.classList.toggle('hidden', !showMeter);
+        }
+        if (showMeter) {
+          this._setWidthIfChanged('objMeterW', this.el.objectiveMeterFill, Math.max(0, Math.min(100, objectiveMeter.pct)).toFixed(1) + '%');
+          this._setTextIfChanged('objMeterTxt', this.el.objectiveMeterLabel, objectiveMeter.label);
+          if (this._hudCache.objMeterKind !== objectiveMeter.kind) {
+            this._hudCache.objMeterKind = objectiveMeter.kind;
+            this.el.objectiveMeterFill.className = 'bar-fill obj-fill ' + (objectiveMeter.kind || '');
+          }
+        }
       }
     }
 
@@ -687,7 +746,8 @@ export class UIManager {
     nextLevelName = '',
     endingTitle = '',
     endingSummary = '',
-    unlockedRewards = []
+    unlockedRewards = [],
+    failReason = ''
   }) {
     this.el.endModal.classList.remove('hidden');
     this.el.reticle.classList.add('hidden');
@@ -721,7 +781,7 @@ export class UIManager {
         ? (isBoss
             ? `The Elder Rune shard resonates as ${bossName} yields. Progress saved.`
             : 'You crossed the Realm Portal and pushed deeper into the fractured realms. Progress saved.')
-        : 'Watch ground telegraphs and press Space (or Dodge) right before impact.';
+        : (failReason || 'Watch ground telegraphs and press Space (or Dodge) right before impact.');
     }
 
     this.el.endStats.innerHTML = `
@@ -732,15 +792,15 @@ export class UIManager {
     `;
   }
 
-  flashBossAffinity(isWeakness, isResistance) {
-    if (!this.el.bossHitFeedback || (!isWeakness && !isResistance)) return;
+  flashBossAffinity(isWeakness, isResistance, customText = '') {
+    if (!this.el.bossHitFeedback || (!isWeakness && !isResistance && !customText)) return;
     const el = this.el.bossHitFeedback;
-    el.textContent = isWeakness ? '✦ WEAKNESS +35%' : '🛡 RESISTED -35%';
+    el.textContent = customText || (isWeakness ? '✦ WEAKNESS +60%' : '🛡 RESISTED -65%');
     el.className = 'affinity-feedback ' + (isWeakness ? 'weak' : 'resist');
     clearTimeout(this._affinityTimer);
     this._affinityTimer = setTimeout(() => {
       if (this.el.bossHitFeedback) this.el.bossHitFeedback.classList.add('hidden');
-    }, 900);
+    }, customText ? 1500 : 950);
   }
 
   spawnFloatingText(x, y, text, kind = 'normal') {

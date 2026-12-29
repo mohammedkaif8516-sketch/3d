@@ -39,6 +39,13 @@ export class Player {
     this.reflectDamage = 0;
     this.speedBuffMult = 1.0;
     this.damageBuffMult = 1.0;
+    this.hazardSlowMult = 1.0;
+    this.onIce = false;
+    this.iceVelX = 0;
+    this.iceVelZ = 0;
+    this.extPushX = 0;
+    this.extPushZ = 0;
+    this.groundOffsetY = 0;
     this.runeMods = null;
 
     this.wandId = wandId;
@@ -107,6 +114,13 @@ export class Player {
     this.reflectTimer = 0;
     this.speedBuffMult = 1.0;
     this.damageBuffMult = 1.0;
+    this.hazardSlowMult = 1.0;
+    this.onIce = false;
+    this.iceVelX = 0;
+    this.iceVelZ = 0;
+    this.extPushX = 0;
+    this.extPushZ = 0;
+    this.groundOffsetY = 0;
     if (this.shieldMesh) this.shieldMesh.visible = false;
     this.alive = true;
 
@@ -301,23 +315,44 @@ export class Player {
       }
     }
 
-    // Horizontal movement or dodge roll
+    // Horizontal movement or dodge roll (supports sliding ice, poison slow & raised islands)
+    const effSpeed = this.moveSpeed * this.speedBuffMult * this.hazardSlowMult;
     if (this.dodgeTimer > 0) {
       this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
       const t = 1 - this.dodgeTimer / this.dodgeDuration;
       this.position.addScaledVector(this.dodgeDir, this.dodgeSpeed * dt);
+      this.iceVelX = this.dodgeDir.x * effSpeed * 0.55;
+      this.iceVelZ = this.dodgeDir.z * effSpeed * 0.55;
       this.facingYaw = Math.atan2(-this.dodgeDir.x, -this.dodgeDir.z);
       this.mesh.rotation.x = Math.sin(t * Math.PI) * 0.95;
-      this.mesh.position.y = Math.sin(t * Math.PI) * 0.55;
+      this.mesh.position.y = this.groundOffsetY + Math.sin(t * Math.PI) * 0.55;
     } else {
       this.mesh.rotation.x = THREE.MathUtils.lerp(this.mesh.rotation.x, 0, 1 - Math.exp(-14 * dt));
-      this.mesh.position.y = 0;
+      this.mesh.position.y = this.groundOffsetY;
 
       const moving = moveVec.lengthSq() > 0.002;
-      if (moving) {
-        this.position.addScaledVector(moveVec, this.moveSpeed * this.speedBuffMult * dt);
+      if (this.onIce) {
+        const targetVx = moving ? moveVec.x * effSpeed * 1.12 : 0;
+        const targetVz = moving ? moveVec.z * effSpeed * 1.12 : 0;
+        const grip = moving ? 2.5 : 1.05;
+        const alpha = 1 - Math.exp(-grip * dt);
+        this.iceVelX += (targetVx - this.iceVelX) * alpha;
+        this.iceVelZ += (targetVz - this.iceVelZ) * alpha;
+        this.position.x += this.iceVelX * dt;
+        this.position.z += this.iceVelZ * dt;
+        if (moving) {
+          this.walkCycle += dt * 9;
+          this.mesh.position.y = this.groundOffsetY + Math.abs(Math.sin(this.walkCycle)) * 0.06;
+        }
+      } else if (moving) {
+        this.iceVelX = moveVec.x * effSpeed;
+        this.iceVelZ = moveVec.z * effSpeed;
+        this.position.addScaledVector(moveVec, effSpeed * dt);
         this.walkCycle += dt * 11;
-        this.mesh.position.y = Math.abs(Math.sin(this.walkCycle)) * 0.1;
+        this.mesh.position.y = this.groundOffsetY + Math.abs(Math.sin(this.walkCycle)) * 0.1;
+      } else {
+        this.iceVelX = 0;
+        this.iceVelZ = 0;
       }
 
       if (aimPoint) {
@@ -331,6 +366,12 @@ export class Player {
           this.facingYaw += diff * (1 - Math.exp(-14 * dt));
         }
       }
+    }
+
+    // External realm hazard push (e.g., Drowned Sanctum Tidal Flood)
+    if (this.extPushX !== 0 || this.extPushZ !== 0) {
+      this.position.x += this.extPushX * dt;
+      this.position.z += this.extPushZ * dt;
     }
 
     // Clamp to arena boundary

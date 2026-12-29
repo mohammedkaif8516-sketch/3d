@@ -9,6 +9,15 @@ import {
   createWarningRing
 } from '../engine/ProceduralAssets.js';
 
+const WARD_PROFILES = {
+  fire: { wardName: 'Ember Ward', resists: 'fire', weak: 'frost', color: 0xff6b2b, hex: '#ff6b2b' },
+  frost: { wardName: 'Glacial Ward', resists: 'frost', weak: 'fire', color: 0x67d8ff, hex: '#67d8ff' },
+  storm: { wardName: 'Tempest Ward', resists: 'storm', weak: 'nature', color: 0xb784ff, hex: '#b784ff' },
+  nature: { wardName: 'Briar Ward', resists: 'nature', weak: 'fire', color: 0x56d67a, hex: '#56d67a' },
+  shadow: { wardName: 'Umbral Ward', resists: 'shadow', weak: 'light', color: 0xe056ff, hex: '#e056ff' },
+  light: { wardName: 'Radiant Ward', resists: 'light', weak: 'shadow', color: 0xffe082, hex: '#ffe082' }
+};
+
 export class Dragon {
   constructor(scene, dragonData, difficultyConfig) {
     this.scene = scene;
@@ -25,6 +34,16 @@ export class Dragon {
 
     this.currentPhaseIndex = 0;
     this.phase = this.data.phases[0];
+
+    this.activeWeakness = this.data.weakness;
+    this.activeResistance = this.data.resistance;
+    this.playerWandElements = ['fire'];
+    this.shieldHp = 0;
+    this.shieldMaxHp = 0;
+    this.shieldElement = null;
+    this.shieldWardName = '';
+    this.shieldColorHex = '#67d8ff';
+    this.staggerTimer = 0;
 
     this.state = 'chase'; // chase | telegraph | active | recover | dead
     this.stateTimer = 0;
@@ -61,6 +80,8 @@ export class Dragon {
     this.mesh = this._buildDragonModel(this.data);
     this.vineCage = createVineCageMesh();
     this.mesh.add(this.vineCage);
+    this.shieldMesh = this._buildWardShieldMesh();
+    this.mesh.add(this.shieldMesh);
     this.mesh.position.copy(this.position);
     this.scene.add(this.mesh);
   }
@@ -504,6 +525,14 @@ export class Dragon {
 
     this.currentPhaseIndex = 0;
     this.phase = this.data.phases[0];
+    this.activeWeakness = this.data.weakness;
+    this.activeResistance = this.data.resistance;
+    this.shieldHp = 0;
+    this.shieldMaxHp = 0;
+    this.shieldElement = null;
+    this.shieldWardName = '';
+    this.staggerTimer = 0;
+    if (this.shieldMesh) this.shieldMesh.visible = false;
     this.state = 'chase';
     this.stateTimer = 0;
     this.decisionCooldown = 1.6;
@@ -540,6 +569,88 @@ export class Dragon {
     }
   }
 
+  _buildWardShieldMesh() {
+    const group = new THREE.Group();
+    group.position.set(0, 2.5, 0.2);
+
+    const r = (this.bodyRadius || 2.6) * 1.48;
+    const outerMat = new THREE.MeshBasicMaterial({
+      color: 0x67d8ff,
+      wireframe: true,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    });
+    const outer = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), outerMat);
+
+    const innerMat = new THREE.MeshBasicMaterial({
+      color: 0x67d8ff,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const inner = new THREE.Mesh(new THREE.SphereGeometry(r * 0.94, 16, 12), innerMat);
+
+    group.add(outer, inner);
+    group.userData = { outerMat, innerMat };
+    group.visible = false;
+    return group;
+  }
+
+  setPlayerWandElements(elements) {
+    if (Array.isArray(elements) && elements.length > 0) {
+      this.playerWandElements = [...new Set(elements)];
+    }
+  }
+
+  _activateElementalShield(phase) {
+    if (!phase || !phase.shieldHp) return false;
+    const owned = this.playerWandElements && this.playerWandElements.length > 0
+      ? this.playerWandElements
+      : ['fire'];
+
+    const pool = (phase.shieldCandidates && phase.shieldCandidates.length > 0)
+      ? phase.shieldCandidates
+      : Object.keys(WARD_PROFILES);
+
+    // Filter to wards whose counter-element the player actually owns
+    let valid = pool.map((id) => WARD_PROFILES[id]).filter((w) => w && owned.includes(w.weak));
+    if (valid.length === 0) {
+      valid = Object.values(WARD_PROFILES).filter((w) => owned.includes(w.weak));
+    }
+    if (valid.length === 0) {
+      valid = [WARD_PROFILES.nature];
+    }
+
+    // Prefer a ward that shifts the dragon's active weakness when player owns multiple wands
+    const shifted = valid.filter((w) => w.weak !== this.activeWeakness);
+    const pickList = shifted.length > 0 ? shifted : valid;
+    const chosen = pickList[Math.floor(Math.random() * pickList.length)];
+
+    const hpMult = this.difficulty ? this.difficulty.enemyHpMult : 1.0;
+    this.shieldMaxHp = Math.round(phase.shieldHp * hpMult);
+    this.shieldHp = this.shieldMaxHp;
+    this.shieldElement = chosen.resists;
+    this.shieldWardName = chosen.wardName;
+    this.shieldColorHex = chosen.hex;
+    this.activeWeakness = chosen.weak;
+    this.activeResistance = chosen.resists;
+
+    if (this.shieldMesh) {
+      this.shieldMesh.visible = true;
+      this.shieldMesh.userData.outerMat.color.setHex(chosen.color);
+      this.shieldMesh.userData.innerMat.color.setHex(chosen.color);
+    }
+    return true;
+  }
+
+  _getTelegraphDuration(atk) {
+    const phaseMult = (this.phase && this.phase.telegraphMult) || 1.0;
+    const diffBonus = this.difficulty ? this.difficulty.telegraphBonus : 0;
+    return Math.max(0.52, atk.telegraphTime * phaseMult + diffBonus);
+  }
+
   setDynamicLightEnabled(enabled) {
     if (this.auraLight) {
       this.auraLight.visible = Boolean(enabled);
@@ -551,25 +662,86 @@ export class Dragon {
   }
 
   takeDamage(rawAmount, element = 'fire', statusEffect = null) {
-    if (!this.alive) return { dealt: 0, isWeakness: false, isResistance: false, phaseChanged: false };
+    if (!this.alive) {
+      return {
+        dealt: 0,
+        isWeakness: false,
+        isResistance: false,
+        phaseChanged: false,
+        shieldBroken: false,
+        shieldActivated: false,
+        shieldAbsorbed: false
+      };
+    }
 
     let mult = 1.0;
     let isWeakness = false;
     let isResistance = false;
-    if (element && element === this.data.weakness) {
-      mult = this.data.weaknessMult || 1.35;
-      isWeakness = true;
-    } else if (element && element === this.data.resistance) {
-      mult = this.data.resistanceMult || 0.65;
-      isResistance = true;
+    let shieldBroken = false;
+    let shieldActivated = false;
+    let shieldAbsorbed = false;
+    let dealt = 0;
+
+    if (this.shieldHp > 0) {
+      shieldAbsorbed = true;
+      let shieldMult = 0.35;
+      let hpBleed = 0;
+
+      if (element && element === this.activeWeakness) {
+        shieldMult = 1.85;
+        hpBleed = 0.45;
+        isWeakness = true;
+      } else if (element && element === this.activeResistance) {
+        shieldMult = 0.2;
+        isResistance = true;
+      } else if (element !== 'burn_dot') {
+        isResistance = true;
+      }
+
+      const shieldDmg = Math.max(1, Math.round(rawAmount * shieldMult));
+      const hpDmg = hpBleed > 0 ? Math.max(1, Math.round(rawAmount * hpBleed)) : 0;
+      this.shieldHp = Math.max(0, this.shieldHp - shieldDmg);
+      if (hpDmg > 0) this.hp = Math.max(1, this.hp - hpDmg);
+      dealt = shieldDmg;
+      mult = shieldMult;
+
+      if (this.shieldHp <= 0) {
+        shieldBroken = true;
+        this.shieldElement = null;
+        this.shieldWardName = '';
+        this.activeWeakness = this.data.weakness;
+        this.activeResistance = this.data.resistance;
+        if (this.shieldMesh) this.shieldMesh.visible = false;
+        this.staggerTimer = 2.3;
+        this.clearTelegraphs();
+        this.state = 'chase';
+        this.activeAttack = null;
+        this.decisionCooldown = 1.1;
+        this.warningText = '✦ STAGGERED — BONUS DAMAGE!';
+      }
+    } else {
+      if (element && element === this.activeWeakness) {
+        mult = this.data.weaknessMult || 1.6;
+        isWeakness = true;
+      } else if (element && element === this.activeResistance) {
+        mult = this.data.resistanceMult || 0.35;
+        isResistance = true;
+      } else if (element && element !== 'burn_dot') {
+        mult = 0.78;
+      }
+
+      if (this.staggerTimer > 0) {
+        mult *= 1.35;
+      }
+
+      dealt = Math.max(1, Math.round(rawAmount * mult));
+      this.hp = Math.max(0, this.hp - dealt);
     }
 
-    const dealt = Math.max(1, Math.round(rawAmount * mult));
-    this.hp = Math.max(0, this.hp - dealt);
     this.hitFlashTimer = 0.14;
     if (element !== 'burn_dot') {
-      this.recoilTimer = isWeakness ? 0.24 : 0.14;
-      this.recoilStrength = isWeakness ? 1.0 : 0.52;
+      this.recoilTimer = shieldBroken ? 0.35 : isWeakness ? 0.24 : 0.14;
+      this.recoilStrength = shieldBroken ? 1.35 : isWeakness ? 1.0 : 0.5;
     }
 
     const effects = Array.isArray(statusEffect) ? statusEffect : (statusEffect ? [statusEffect] : []);
@@ -577,15 +749,15 @@ export class Dragon {
       if (!ef) continue;
       if (ef.type === 'burn') {
         this.burnTimer = Math.max(this.burnTimer, ef.duration);
-        this.burnDps = Math.max(this.burnDps, ef.dps * mult);
+        this.burnDps = Math.max(this.burnDps, ef.dps * Math.max(0.5, mult));
       } else if (ef.type === 'slow') {
         this.slowTimer = Math.max(this.slowTimer, ef.duration);
         this.slowFactor = Math.min(this.slowFactor, ef.factor || 0.65);
-      } else if (ef.type === 'freeze') {
+      } else if (ef.type === 'freeze' && this.shieldHp <= 0) {
         this.freezeTimer = Math.max(this.freezeTimer, ef.duration);
         this.slowTimer = Math.max(this.slowTimer, ef.duration + 1.5);
         this.slowFactor = Math.min(this.slowFactor, 0.62);
-      } else if (ef.type === 'root') {
+      } else if (ef.type === 'root' && this.shieldHp <= 0) {
         this.rootTimer = Math.max(this.rootTimer, ef.duration);
       }
     }
@@ -602,15 +774,33 @@ export class Dragon {
       phaseChanged = true;
     }
 
+    if (phaseChanged && this.hp > 0) {
+      shieldActivated = this._activateElementalShield(this.phase);
+    }
+
     if (this.hp <= 0) {
       this.alive = false;
       this.state = 'dead';
+      this.shieldHp = 0;
+      this.staggerTimer = 0;
+      if (this.shieldMesh) this.shieldMesh.visible = false;
       this.warningText = '';
       this.clearTelegraphs();
       this.clearOrbs();
     }
 
-    return { dealt, isWeakness, isResistance, phaseChanged };
+    return {
+      dealt,
+      isWeakness,
+      isResistance,
+      phaseChanged,
+      shieldBroken,
+      shieldActivated,
+      shieldAbsorbed,
+      shieldWardName: this.shieldWardName,
+      activeWeakness: this.activeWeakness,
+      activeResistance: this.activeResistance
+    };
   }
 
   clearTelegraphs() {
@@ -758,7 +948,7 @@ export class Dragon {
     this.activeAttack = atk;
     this.attackHasDealtDamage = false;
     this.state = 'telegraph';
-    this.stateTimer = Math.max(0.45, atk.telegraphTime + this.difficulty.telegraphBonus);
+    this.stateTimer = this._getTelegraphDuration(atk);
     this.warningText = atk.label;
     this.clearTelegraphs();
 
@@ -950,6 +1140,29 @@ export class Dragon {
       this.vineCage.visible = this.rootTimer > 0;
       if (this.vineCage.visible) this.vineCage.rotation.y += dt * 0.8;
     }
+    if (this.shieldMesh && this.shieldMesh.visible) {
+      this.shieldMesh.rotation.y += dt * 1.1;
+      this.shieldMesh.rotation.x += dt * 0.45;
+    }
+
+    if (this.staggerTimer > 0) {
+      this.staggerTimer = Math.max(0, this.staggerTimer - dt);
+      const k = 1 - Math.exp(-8 * dt);
+      this.parts.bodyPivot.position.y = THREE.MathUtils.lerp(this.parts.bodyPivot.position.y, 1.55, k);
+      this.parts.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.parts.bodyPivot.rotation.x, 0.34, k);
+      this.parts.leftWing.rotation.z = THREE.MathUtils.lerp(this.parts.leftWing.rotation.z, -0.35, k);
+      this.parts.rightWing.rotation.z = THREE.MathUtils.lerp(this.parts.rightWing.rotation.z, 0.35, k);
+      for (const m of this.flashMaterials) {
+        m.emissive.setHex(0xf0be63);
+        m.emissiveIntensity = 0.35 + Math.sin(this.animTime * 16) * 0.2;
+      }
+      if (this.staggerTimer <= 0) {
+        this.warningText = '';
+        for (const m of this.flashMaterials) m.emissiveIntensity = 0;
+      }
+      return;
+    }
+
     if (this.freezeTimer > 0) {
       this.freezeTimer = Math.max(0, this.freezeTimer - dt);
       for (const m of this.flashMaterials) {
@@ -1010,7 +1223,7 @@ export class Dragon {
       }
     } else if (this.state === 'telegraph') {
       const atk = this.activeAttack;
-      const totalTime = Math.max(0.45, atk.telegraphTime + this.difficulty.telegraphBonus);
+      const totalTime = this._getTelegraphDuration(atk);
       this.stateTimer -= dt;
       const progress = THREE.MathUtils.clamp(1 - this.stateTimer / totalTime, 0.05, 1.0);
 

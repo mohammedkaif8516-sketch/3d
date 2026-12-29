@@ -39,7 +39,7 @@
         </div>
 
         <p id="menu-save-info" class="save-info"></p>
-        <p class="phase-tag">v1.0 Release · 6 Realms, 6 Dragons, 6 Wands & Full Story</p>
+        <p class="phase-tag">v1.1 · Dynamic Objectives, Realm Hazards & Tactical Dragons</p>
       </div>
     </section>
 
@@ -50,6 +50,12 @@
       <div id="hud-top-center">
         <div id="level-banner" class="level-banner">Whispering Thicket · Clearing of Cinders</div>
         <div id="objective-bar" class="objective-bar hidden"></div>
+        <div id="objective-meter-wrap" class="objective-meter-wrap hidden">
+          <div class="bar-track obj-track">
+            <div id="objective-meter-fill" class="bar-fill obj-fill"></div>
+            <span id="objective-meter-label" class="bar-label"></span>
+          </div>
+        </div>
         <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
           <div class="boss-header">
             <span id="boss-name">Sylvaris</span>
@@ -60,6 +66,10 @@
             <div id="boss-hp-trail" class="bar-fill boss-trail-fill"></div>
             <div id="boss-hp-fill" class="bar-fill boss-fill"></div>
             <span id="boss-hp-text" class="bar-label">900 / 900</span>
+          </div>
+          <div id="boss-shield-wrap" class="bar-track boss-shield-track hidden">
+            <div id="boss-shield-fill" class="bar-fill boss-shield-fill"></div>
+            <span id="boss-shield-text" class="bar-label small">Ward Shield</span>
           </div>
           <div class="boss-affinities">
             <span id="boss-weak-badge" class="affinity-chip weak">Weak: Fire</span>
