@@ -161,78 +161,193 @@ export function createRuneDiscTexture(hexColor = 0xb774ff) {
 export function createWandMesh(wandData) {
   const group = new THREE.Group();
   const vis = wandData.visual || {};
-  const length = vis.length || 1.15;
+  const length = vis.length || 1.18;
+  const id = wandData.id || 'embertwig';
 
-  const shaftGeo = new THREE.CylinderGeometry(0.032, 0.056, length, 8);
-  const shaftMat = new THREE.MeshStandardMaterial({
+  const woodMat = new THREE.MeshStandardMaterial({
     color: wandData.woodColor || 0x4e2d20,
-    roughness: 0.74,
-    metalness: 0.14
+    roughness: 0.72,
+    metalness: id === 'stormcaller' || id === 'umbral_needle' ? 0.38 : 0.12
   });
-  const shaft = new THREE.Mesh(shaftGeo, shaftMat);
-  shaft.position.y = length * 0.5;
-  shaft.castShadow = true;
-  group.add(shaft);
-
-  const ringCount = vis.ringCount || 1;
-  const ringMat = new THREE.MeshStandardMaterial({
-    color: wandData.element === 'frost' ? 0xcceeff : 0xd9b36c,
-    roughness: 0.3,
-    metalness: 0.75
+  const gripMat = new THREE.MeshStandardMaterial({
+    color: 0x241918,
+    roughness: 0.88,
+    metalness: 0.08
   });
-  for (let i = 0; i < ringCount; i++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.08 + i * 0.015, 0.016, 6, 14), ringMat);
-    ring.position.y = length - 0.08 - i * 0.12;
-    ring.rotation.x = Math.PI * 0.5;
-    group.add(ring);
-  }
-
-  let crystalGeo;
-  if (vis.crystalShape === 'icosahedron') {
-    crystalGeo = new THREE.IcosahedronGeometry(0.115, 0);
-  } else if (vis.crystalShape === 'dodecahedron') {
-    crystalGeo = new THREE.DodecahedronGeometry(0.115, 0);
-  } else {
-    crystalGeo = new THREE.OctahedronGeometry(0.115, 0);
-  }
+  const metalColor =
+    id === 'glacier_spire' ? 0xcceeff :
+    id === 'stormcaller' ? 0xd99b52 :
+    id === 'umbral_needle' ? 0x8f7eb5 :
+    0xd9b36c;
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: metalColor,
+    roughness: 0.28,
+    metalness: 0.78
+  });
   const crystalMat = new THREE.MeshStandardMaterial({
     color: wandData.accentColor || 0xffd166,
     emissive: wandData.color || 0xff6b2b,
-    emissiveIntensity: 1.9,
-    roughness: 0.15,
-    metalness: 0.12
+    emissiveIntensity: 1.95,
+    roughness: 0.16,
+    metalness: 0.15
   });
-  const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-  crystal.position.y = length + 0.11;
-  group.add(crystal);
 
-  // Element-specific ornament
-  if (vis.ornament === 'radiant_halo' || vis.ornament === 'storm_coils') {
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.18, 0.018, 6, 18),
-      new THREE.MeshBasicMaterial({ color: wandData.accentColor || 0xffffff })
-    );
-    halo.position.y = length + 0.11;
-    halo.rotation.x = vis.ornament === 'radiant_halo' ? 0 : Math.PI * 0.35;
-    group.add(halo);
-  } else if (vis.ornament === 'frost_fins' || vis.ornament === 'shadow_blades') {
-    for (const side of [-1, 1]) {
-      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.24, 4), crystalMat);
-      fin.position.set(side * 0.11, length + 0.04, 0);
-      fin.rotation.z = side * -0.45;
-      group.add(fin);
+  // Pommel orb & wrapped grip handle
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 1), metalMat);
+  pommel.position.y = 0.03;
+  group.add(pommel);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.052, 0.26, 8), gripMat);
+  grip.position.y = 0.17;
+  grip.castShadow = true;
+  group.add(grip);
+
+  // Ribbed leather grip wraps
+  for (let i = 0; i < 3; i++) {
+    const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.057, 0.009, 5, 12), metalMat);
+    wrap.rotation.x = Math.PI * 0.5;
+    wrap.position.y = 0.09 + i * 0.08;
+    group.add(wrap);
+  }
+
+  // Handguard collar
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.062, 0.06, 8), metalMat);
+  collar.position.y = 0.32;
+  group.add(collar);
+
+  // Tapered carved wand shaft (gnarled segments for natural wands, sleek taper for forged wands)
+  const shaftLen = length - 0.34;
+  if (id === 'embertwig' || id === 'briarheart') {
+    const segs = 3;
+    const segLen = shaftLen / segs;
+    for (let i = 0; i < segs; i++) {
+      const rBot = 0.052 - i * 0.009;
+      const rTop = 0.043 - i * 0.008;
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segLen + 0.03, 7), woodMat);
+      seg.position.y = 0.35 + segLen * (i + 0.5);
+      seg.position.x = (i === 1 ? 0.018 : 0);
+      seg.rotation.z = i === 0 ? -0.05 : i === 1 ? 0.06 : -0.03;
+      seg.castShadow = true;
+      group.add(seg);
     }
-  } else if (vis.ornament === 'vine_crown') {
-    const crown = new THREE.Mesh(
-      new THREE.TorusKnotGeometry(0.09, 0.018, 24, 5, 2, 3),
-      new THREE.MeshStandardMaterial({ color: 0x3fa85c, roughness: 0.6 })
+  } else {
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.052, shaftLen, 8), woodMat);
+    shaft.position.y = 0.35 + shaftLen * 0.5;
+    shaft.castShadow = true;
+    group.add(shaft);
+  }
+
+  // Tip socket cup
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.032, 0.08, 8), metalMat);
+  cup.position.y = length - 0.01;
+  group.add(cup);
+
+  let crystal;
+  if (id === 'embertwig') {
+    // 3 curved charred prongs cradling a glowing ember core
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const prong = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.24, 5), woodMat);
+      prong.position.set(Math.cos(a) * 0.075, length + 0.08, Math.sin(a) * 0.075);
+      prong.rotation.z = Math.cos(a) * -0.35;
+      prong.rotation.x = Math.sin(a) * 0.35;
+      group.add(prong);
+    }
+    crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), crystalMat);
+    crystal.scale.set(0.85, 1.35, 0.85);
+    crystal.position.y = length + 0.12;
+    group.add(crystal);
+  } else if (id === 'glacier_spire') {
+    // Crystalline cross-guard + elongated icicle spear tip
+    for (const side of [-1, 1]) {
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.24, 5), crystalMat);
+      shard.position.set(side * 0.11, length - 0.02, 0);
+      shard.rotation.z = side * -1.15;
+      group.add(shard);
+    }
+    crystal = new THREE.Mesh(new THREE.ConeGeometry(0.078, 0.34, 6), crystalMat);
+    crystal.position.y = length + 0.16;
+    group.add(crystal);
+  } else if (id === 'stormcaller') {
+    // Helical copper coils + twin forked lightning prongs around crackling orb
+    for (let i = 0; i < 4; i++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.052 - i * 0.004, 0.011, 5, 12), metalMat);
+      coil.position.y = 0.48 + i * 0.16;
+      coil.rotation.x = Math.PI * 0.42;
+      coil.rotation.y = i * 0.5;
+      group.add(coil);
+    }
+    for (const side of [-1, 1]) {
+      const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.022, 0.28, 6), metalMat);
+      fork.position.set(side * 0.095, length + 0.1, 0);
+      fork.rotation.z = side * -0.28;
+      group.add(fork);
+    }
+    crystal = new THREE.Mesh(new THREE.IcosahedronGeometry(0.095, 1), crystalMat);
+    crystal.position.y = length + 0.13;
+    group.add(crystal);
+  } else if (id === 'briarheart') {
+    // Spiralling vine wrap + leaf calyx petals cupping a glowing blossom
+    const vineMat = new THREE.MeshStandardMaterial({ color: 0x3fa85c, roughness: 0.62 });
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.4;
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.14, 5), vineMat);
+      leaf.position.set(Math.cos(a) * 0.06, 0.48 + i * 0.15, Math.sin(a) * 0.06);
+      leaf.rotation.z = -0.65;
+      leaf.rotation.y = a;
+      group.add(leaf);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const petal = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.16, 4), vineMat);
+      petal.position.set(Math.cos(a) * 0.075, length + 0.05, Math.sin(a) * 0.075);
+      petal.rotation.z = Math.cos(a) * -0.75;
+      petal.rotation.x = Math.sin(a) * 0.75;
+      group.add(petal);
+    }
+    crystal = new THREE.Mesh(new THREE.DodecahedronGeometry(0.105, 0), crystalMat);
+    crystal.position.y = length + 0.11;
+    group.add(crystal);
+  } else if (id === 'umbral_needle') {
+    // Crescent dark-silver guard + hovering obsidian crystal + cyan aura ring
+    const crescent = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.018, 6, 14, Math.PI * 1.2), metalMat);
+    crescent.position.y = length + 0.04;
+    crescent.rotation.z = Math.PI * 0.9;
+    group.add(crescent);
+
+    const aura = new THREE.Mesh(
+      new THREE.TorusGeometry(0.155, 0.012, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee })
     );
-    crown.position.y = length - 0.02;
-    group.add(crown);
+    aura.position.y = length + 0.14;
+    aura.rotation.x = Math.PI * 0.35;
+    group.add(aura);
+
+    crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.095, 0), crystalMat);
+    crystal.scale.set(0.72, 1.55, 0.72);
+    crystal.position.y = length + 0.15;
+    group.add(crystal);
+  } else {
+    // Dawnweaver: Sunburst collar + gilded halo framing a radiant star crystal
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.018, 6, 20), metalMat);
+    halo.position.y = length + 0.14;
+    group.add(halo);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const ray = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.09, 4), metalMat);
+      ray.position.set(Math.cos(a) * 0.19, length + 0.14 + Math.sin(a) * 0.19, 0);
+      ray.rotation.z = a - Math.PI * 0.5;
+      group.add(ray);
+    }
+
+    crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), crystalMat);
+    crystal.position.y = length + 0.14;
+    group.add(crystal);
   }
 
   const tipMarker = new THREE.Object3D();
-  tipMarker.position.set(0, length + 0.2, 0);
+  tipMarker.position.set(0, length + 0.24, 0);
   group.add(tipMarker);
 
   return { group, crystal, tipMarker };
@@ -509,18 +624,192 @@ export function createWarningLine(length, width, color = 0xff9f43) {
 
 export function createIngredientMesh(ingredientData) {
   const group = new THREE.Group();
+  const id = ingredientData.id || 'sunleaf';
   const col = ingredientData.color || 0x56d67a;
 
-  const orb = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.32, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: col,
-      emissiveIntensity: 1.7,
-      roughness: 0.2
-    })
-  );
+  // Bobbing & rotating sculpted herb/ingredient cluster
+  const orb = new THREE.Group();
   orb.position.y = 0.72;
+
+  if (id === 'sunleaf') {
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x3b8f4c, roughness: 0.7 });
+    const petalMat = new THREE.MeshStandardMaterial({
+      color: 0xffd966,
+      emissive: 0xf7b731,
+      emissiveIntensity: 0.9,
+      roughness: 0.35
+    });
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: 0xff8c24,
+      emissive: 0xff6b2b,
+      emissiveIntensity: 1.2,
+      roughness: 0.3
+    });
+
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.42, 6), stemMat);
+    stem.position.y = -0.22;
+    orb.add(stem);
+
+    for (const side of [-1, 1]) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 4), stemMat);
+      leaf.position.set(side * 0.14, -0.22, 0);
+      leaf.rotation.z = side * -1.05;
+      orb.add(leaf);
+    }
+
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), coreMat);
+    core.position.y = 0.05;
+    orb.add(core);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const petal = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 4), petalMat);
+      petal.position.set(Math.cos(a) * 0.2, 0.07, Math.sin(a) * 0.2);
+      petal.rotation.z = Math.cos(a) * -1.15;
+      petal.rotation.x = Math.sin(a) * 1.15;
+      orb.add(petal);
+    }
+  } else if (id === 'dew_moss') {
+    const mossMat = new THREE.MeshStandardMaterial({
+      color: 0x2e8f52,
+      emissive: 0x1b5933,
+      emissiveIntensity: 0.55,
+      roughness: 0.85
+    });
+    const dewMat = new THREE.MeshStandardMaterial({
+      color: 0xb8fff0,
+      emissive: 0x56f0a5,
+      emissiveIntensity: 1.6,
+      roughness: 0.12
+    });
+
+    const mounds = [
+      [0, -0.06, 0, 0.32, 0.22],
+      [-0.2, -0.1, 0.12, 0.22, 0.18],
+      [0.2, -0.1, -0.1, 0.24, 0.17]
+    ];
+    for (const [x, y, z, rx, ry] of mounds) {
+      const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rx, 1), mossMat);
+      m.scale.set(1, ry / rx, 1);
+      m.position.set(x, y, z);
+      orb.add(m);
+    }
+    const drops = [
+      [0.05, 0.16, 0.04, 0.09],
+      [-0.18, 0.09, 0.14, 0.075],
+      [0.2, 0.08, -0.08, 0.07],
+      [-0.06, 0.12, -0.16, 0.065]
+    ];
+    for (const [x, y, z, r] of drops) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), dewMat);
+      d.position.set(x, y, z);
+      orb.add(d);
+    }
+  } else if (id === 'frost_crystal') {
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: 0xd9f7ff,
+      emissive: 0x52c7f5,
+      emissiveIntensity: 1.35,
+      roughness: 0.12,
+      metalness: 0.2
+    });
+    const spikes = [
+      [0, 0.08, 0, 0.12, 0.62, 0, 0],
+      [-0.17, -0.02, 0.08, 0.09, 0.42, 0.25, 0.38],
+      [0.16, -0.04, -0.06, 0.095, 0.44, -0.2, -0.35],
+      [0.04, -0.06, 0.17, 0.075, 0.34, 0.42, -0.1]
+    ];
+    for (const [x, y, z, r, h, rx, rz] of spikes) {
+      const s = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), iceMat);
+      s.position.set(x, y, z);
+      s.rotation.set(rx, 0, rz);
+      orb.add(s);
+    }
+  } else if (id === 'cinder_ash') {
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x2f2628, roughness: 0.92 });
+    const magmaMat = new THREE.MeshStandardMaterial({
+      color: 0xffd166,
+      emissive: 0xff5a1f,
+      emissiveIntensity: 1.9,
+      roughness: 0.25
+    });
+    const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), rockMat);
+    mound.scale.set(1.15, 0.78, 1.15);
+    mound.position.y = -0.06;
+    orb.add(mound);
+
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), magmaMat);
+    core.position.y = 0.06;
+    orb.add(core);
+
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), magmaMat);
+      spark.position.set(Math.cos(a) * 0.2, 0.26 + i * 0.05, Math.sin(a) * 0.2);
+      orb.add(spark);
+    }
+  } else if (id === 'abyss_pearl') {
+    const shellMat = new THREE.MeshStandardMaterial({
+      color: 0x2a767a,
+      emissive: 0x16444a,
+      emissiveIntensity: 0.5,
+      roughness: 0.45,
+      side: THREE.DoubleSide
+    });
+    const pearlMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0x5ff5e6,
+      emissiveIntensity: 1.4,
+      roughness: 0.1,
+      metalness: 0.25
+    });
+
+    const lowerShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.3, 10, 6, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+      shellMat
+    );
+    lowerShell.scale.set(1.1, 0.65, 1.0);
+    lowerShell.position.y = -0.04;
+    orb.add(lowerShell);
+
+    const upperShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.28, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      shellMat
+    );
+    upperShell.scale.set(1.08, 0.55, 0.95);
+    upperShell.position.set(0, 0.08, -0.18);
+    upperShell.rotation.x = -0.95;
+    orb.add(upperShell);
+
+    const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), pearlMat);
+    pearl.position.set(0, 0.04, 0.04);
+    orb.add(pearl);
+  } else {
+    // storm_feather: Curved glowing quill feather
+    const quillMat = new THREE.MeshStandardMaterial({
+      color: 0xf5d08a,
+      emissive: 0xd9a852,
+      emissiveIntensity: 0.65,
+      roughness: 0.35
+    });
+    const barbMat = new THREE.MeshStandardMaterial({
+      color: 0xd8b4fe,
+      emissive: 0x9d5cff,
+      emissiveIntensity: 1.35,
+      roughness: 0.3,
+      side: THREE.DoubleSide
+    });
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.032, 0.72, 6), quillMat);
+    spine.rotation.z = -0.42;
+    orb.add(spine);
+
+    const vane = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.56, 4), barbMat);
+    vane.scale.set(1.0, 1.0, 0.24);
+    vane.position.set(0.06, 0.1, 0);
+    vane.rotation.z = -0.42;
+    orb.add(vane);
+  }
+
   group.add(orb);
 
   const ringGeo = new THREE.RingGeometry(0.45, 0.62, 20);
@@ -530,7 +819,7 @@ export function createIngredientMesh(ingredientData) {
     new THREE.MeshBasicMaterial({
       color: col,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.58,
       side: THREE.DoubleSide,
       depthWrite: false
     })

@@ -2,6 +2,7 @@
 import { WANDS, WAND_ORDER } from '../data/wands.js';
 import { SPELLS } from '../data/spells.js';
 import { RUNES, RUNE_ORDER } from '../data/runes.js';
+import { getWandIconSvg } from './IconFactory.js';
 
 export class InventoryUI {
   constructor() {
@@ -74,7 +75,7 @@ export class InventoryUI {
         card.className = 'grimoire-card' + (equipped ? ' equipped' : '') + (!unlocked ? ' locked' : '');
         card.innerHTML =
           '<div class="grimoire-card-head">' +
-            '<span class="wand-dot" style="background:' + hex + '"></span>' +
+            '<span class="wand-icon-badge" style="border-color:' + hex + '66">' + getWandIconSvg(wandId, 26) + '</span>' +
             '<strong>' + w.name + '</strong>' +
             '<span class="elem-tag">' + w.element.toUpperCase() + (unlocked ? ' · Lv ' + lv : '') + '</span>' +
           '</div>' +

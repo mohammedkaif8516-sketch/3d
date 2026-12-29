@@ -1,5 +1,6 @@
 import { GRAPHICS_PRESETS } from '../engine/GraphicsSettings.js';
 import { POTIONS, POTION_ORDER } from '../data/potions.js';
+import { getPotionIconSvg, getWandIconSvg } from './IconFactory.js';
 
 export class UIManager {
   constructor() {
@@ -41,6 +42,7 @@ export class UIManager {
       statusEffects: document.getElementById('status-effects'),
 
       wandCard: document.getElementById('wand-card'),
+      wandHudIcon: document.getElementById('wand-hud-icon'),
       wandName: document.getElementById('wand-name'),
       wandElement: document.getElementById('wand-element'),
       primaryName: document.getElementById('primary-name'),
@@ -317,7 +319,8 @@ export class UIManager {
       btn.className = 'potion-slot-btn';
       btn.title = p.name + ' (' + p.hotkey + ')';
       btn.innerHTML =
-        '<span class="potion-slot-key">' + p.hotkey + '·' + p.shortName + '</span>' +
+        '<span class="potion-slot-key">' + p.hotkey + '</span>' +
+        '<span class="potion-slot-flask">' + getPotionIconSvg(potId, 24) + '</span>' +
         '<span class="potion-slot-count" style="color:' + p.color + '">0</span>';
       btn.addEventListener('click', () => {
         if (this._onUsePotionSlot) this._onUsePotionSlot(idx);
@@ -367,6 +370,10 @@ export class UIManager {
     // Wand card
     const primary = player.getPrimarySpell();
     const special = player.getSpecialSpell();
+    if (this.el.wandHudIcon && this._lastHudWandId !== player.wandId) {
+      this._lastHudWandId = player.wandId;
+      this.el.wandHudIcon.innerHTML = getWandIconSvg(player.wandId, 22);
+    }
     this.el.wandName.textContent = player.wandData.name;
     this.el.wandElement.textContent = player.wandData.element.toUpperCase();
     if (primary) {

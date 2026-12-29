@@ -1,5 +1,6 @@
 // Phase 2: Cauldron Potion Brewing UI
 import { INGREDIENTS, INGREDIENT_ORDER, POTIONS, POTION_ORDER } from '../data/potions.js';
+import { getIngredientIconSvg, getPotionIconSvg } from './IconFactory.js';
 
 export class BrewingUI {
   constructor() {
@@ -43,11 +44,10 @@ export class BrewingUI {
       for (const ingId of INGREDIENT_ORDER) {
         const ing = INGREDIENTS[ingId];
         const qty = pouch[ingId] || 0;
-        const hex = '#' + ing.color.toString(16).padStart(6, '0');
         const chip = document.createElement('div');
         chip.className = 'ing-chip' + (qty > 0 ? '' : ' empty');
         chip.innerHTML =
-          '<span class="wand-dot" style="background:' + hex + '"></span>' +
+          '<span class="ing-icon">' + getIngredientIconSvg(ingId, 20) + '</span>' +
           '<span>' + ing.name + '</span>' +
           '<strong>×' + qty + '</strong>';
         this.pouchEl.appendChild(chip);
@@ -65,6 +65,7 @@ export class BrewingUI {
           const have = pouch[ingId] || 0;
           const ok = have >= need;
           return '<span class="req-pill ' + (ok ? 'ok' : 'miss') + '">' +
+            '<span class="req-ing-icon">' + getIngredientIconSvg(ingId, 15) + '</span>' +
             INGREDIENTS[ingId].name + ' ' + have + '/' + need + '</span>';
         }).join('');
 
@@ -72,7 +73,10 @@ export class BrewingUI {
         row.className = 'recipe-card';
         row.innerHTML =
           '<div class="recipe-head">' +
-            '<span class="potion-swatch" style="background:' + pot.color + '">' + pot.hotkey + '</span>' +
+            '<span class="potion-flask-badge" style="border-color:' + pot.color + '88">' +
+              getPotionIconSvg(potId, 30) +
+              '<span class="potion-hotkey-pip">' + pot.hotkey + '</span>' +
+            '</span>' +
             '<div class="recipe-meta">' +
               '<strong>' + pot.name + '</strong>' +
               '<span>' + pot.description + '</span>' +
